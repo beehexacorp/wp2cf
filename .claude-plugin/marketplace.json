@@ -1,0 +1,12 @@
+{
+  "name": "wp2cf",
+  "owner": { "name": "Beehexa", "url": "https://www.beehexa.com" },
+  "plugins": [
+    {
+      "name": "wp2cf",
+      "source": "./",
+      "description": "Migrate a WordPress site to Astro on Cloudflare Workers: every URL kept, same look, verified before going live."
+    }
+  ],
+  "metadata": { "description": "wp2cf: WordPress to Cloudflare migration skill for AI coding agents." }
+}

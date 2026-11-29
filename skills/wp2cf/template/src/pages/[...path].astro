@@ -1,0 +1,9 @@
+---
+import Page from '../lib/Page.astro';
+import { items } from '../lib/site';
+export function getStaticPaths() {
+  return items.map((it) => ({ params: { path: it.permalink.replace(/^\/+|\/+$/g, '') || undefined }, props: { it } }));
+}
+const { it } = Astro.props;
+---
+<Page it={it} />

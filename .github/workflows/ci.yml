@@ -1,0 +1,19 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund
+        working-directory: skills/wp2cf
+      - name: Syntax check
+        run: for f in skills/wp2cf/scripts/*.mjs skills/wp2cf/lib/*.mjs; do node --check "$f"; done && bash -n skills/wp2cf/scripts/*.sh
+      - name: Unit tests
+        run: node --test tests/*.test.mjs
+      - name: Build fixture site (scaffold → Astro build → verify → wrangler dry-run)
+        run: bash tests/build-fixture.sh

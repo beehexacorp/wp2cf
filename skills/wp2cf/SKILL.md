@@ -1,0 +1,100 @@
+---
+name: wp2cf
+description: Migrate a public WordPress website to a static Astro site hosted on Cloudflare Workers, end to end - survey, export (REST API + full crawl), keep every old URL, download all media and theme assets, build, verify 100% URL coverage, visually diff against the live site, fix, deploy a noindex preview on workers.dev, then go live after the owner approves. Use when the user asks to migrate, move or convert a WordPress site to Cloudflare (Workers or Pages), to a static site, or to Astro, or wants to get off WordPress hosting, or types /wp2cf <url>.
+license: MIT
+compatibility: Needs Node.js 22.12+, npm, bash and curl. Visual compare installs Playwright + Chromium on first use. Deploying needs a Cloudflare account.
+metadata:
+  version: "0.1.0"
+  repository: https://github.com/beehexacorp/wp2cf
+---
+
+# wp2cf — WordPress → Astro → Cloudflare Workers
+
+Goal: the old site served statically from Cloudflare, **looking the same and keeping every URL**, with no
+WordPress left. Input is only the public URL (no admin login, no SSH, no database dump). Everything up to a
+preview deploy is automatic; going live (custom domain / DNS) always waits for the site owner's explicit OK.
+
+Only migrate sites the user owns or is authorised to migrate. Never deploy a copy of someone else's site.
+
+All scripts are in `scripts/` next to this file (call it `$SKILL`). Their own dependency (cheerio) is installed
+into `$SKILL/node_modules` on first run.
+
+## How it works (read once)
+
+Each URL of the old site becomes `content/pages/<path>.html`: frontmatter (title, dates, categories, tags,
+author, the original SEO `<head>` tags, ids of its theme shell and CSS/JS fragments) + the page's main content HTML.
+- **Shell** = theme chrome around the content (header, sidebar, footer). For each template the export diffs 3 pages
+  and takes the lowest common ancestor of the differences as the content root; shells are deduplicated in
+  `content/_data/shells.json`. The page title inside the chrome is the placeholder `<!--WP2CF-TITLE-->`.
+- **Fragments** = every stylesheet, `<style>` and `<script>` of the old pages, deduplicated in
+  `content/_data/fragments.json`. Comment, form, captcha, emoji and stats scripts are dropped (`DROP_SCRIPT` in
+  `export.mjs`).
+- **Assets** (uploads, theme/plugin CSS/JS/fonts, files referenced by CSS `url()`) are downloaded into `public/`
+  at the **same paths**, so `/wp-content/uploads/...` keeps working. Files > 25 MB (Workers limit) are skipped
+  and listed.
+- Astro (`src/lib/Page.astro`, `src/pages/[...path].astro`) renders shell + fragments + body, plus `sitemap.xml`,
+  `feed.xml` and a 404 page. `public/_redirects` = redirects seen while crawling + `/feed/`, `/wp-sitemap.xml`,
+  `/wp-admin`.
+- Bodies stay HTML (not Markdown) on purpose: the original theme CSS styles them, so the site looks the same with
+  no manual theming. The content is still plain files: edit `content/pages/*.html`, rebuild.
+
+Workspace layout: `<workspace>/{content,public,src,migration}`; `migration/` holds survey, crawl, raw HTML,
+verify and compare results.
+
+## Steps
+
+1. **Run the pipeline** (survey → export → scaffold → build → verify → local `wrangler dev` → visual compare):
+   ```bash
+   bash $SKILL/scripts/run.sh <url> [workspace]          # add --max-pages 50 for a quick trial
+   ```
+   Default workspace: `${WP2CF_WORKSPACE:-$PWD/wp2cf-sites}/<domain>`. Sites with > 5000 URLs: add
+   `--max-pages 20000`. Be gentle with small hosts: `--concurrency 2`. After template fixes, rerun the export
+   without crawling again: `node $SKILL/scripts/export.mjs --out <ws> --no-crawl` (reuses `migration/raw/`).
+   Read the JSON summary. Stop and tell the user if the site is not WordPress or the homepage fails.
+2. **Coverage must be 100%.** `migration/verify.json` → `missingOld` = old URLs that would 404. Usual causes:
+   the crawl limit, pages reachable only via JS or forms, query-string URLs. Fix (enqueue them, or add a redirect),
+   rebuild with `npx astro build`, rerun `node $SKILL/scripts/verify.mjs --out <ws>`. For each `brokenInternal`
+   target, check the old site (`curl -sI <origin><path>`): links that were already broken there are fine — list
+   them in the report.
+3. **Visual check — look at the images yourself.** `migration/compare/report.json` (worst first) and the PNGs
+   (old | new | red diff). Target: average < 2% and no page > 10%, desktop and mobile. Typical fixes:
+   - missing JS behaviour (menu toggle, slider, embeds) → a script was dropped by `DROP_SCRIPT`; relax it and
+     re-export with `--no-crawl`;
+   - layout differences on one template only → that template's shell (see the `sample` page in `shells.json`);
+   - missing fonts/icons → asset not downloaded (`migration/assets.json` → problems) or a blocked external CDN;
+   - blank lazy-loaded images → keep the plugin's lazy-load JS or rewrite `data-src` → `src` in bodies.
+   Rebuild, rerun `node $SKILL/scripts/compare.mjs --out <ws> --target http://127.0.0.1:<port>` (start
+   `npx wrangler dev --port <port>` in the workspace). Ignore cookie banners, rotating widgets, live counters.
+4. **Things a static site cannot do** — handle each one, never drop silently:
+   - forms (`pagesWithForms`, elements marked `data-wp2cf-form`): propose a replacement (a Worker endpoint that
+     emails/forwards submissions, or a form service); site search (`?s=`) → Pagefind or remove; comments →
+     existing ones stay as static HTML, new comments are off;
+   - WooCommerce cart/checkout, memberships, logins → cannot be migrated; tell the user before going further;
+   - files > 25 MB (`assetsLeftOnOrigin`) → an R2 bucket + redirect, or another host;
+   - `?p=123` / `?page_id=` shortlinks are not covered by `_redirects` (path-only matching).
+   Ask the user only for real choices (e.g. where form submissions should go); decide the rest.
+5. **Preview deploy** (safe: noindex, no DNS change):
+   ```bash
+   bash $SKILL/scripts/deploy.sh <workspace> preview
+   ```
+   → `https://<name>-preview.<account-subdomain>.workers.dev`. Auth: `CLOUDFLARE_API_TOKEN` (Workers Scripts Edit;
+   plus `CLOUDFLARE_ACCOUNT_ID` if the token sees several accounts) or `npx wrangler login`. Rerun `compare.mjs`
+   against the preview URL once.
+6. **Report** — write `migration/report.md` in the user's language: pages migrated by kind, coverage, visual diff
+   numbers and worst pages, what cannot work statically and what was done about it, links already broken on the
+   old site, the preview URL, the go-live checklist below. Show the user the preview URL and a short summary.
+7. **Go live — only after the owner explicitly says so** (it changes the live site):
+   - the domain's zone must be in the Cloudflare account; add `{ "pattern": "<domain>", "custom_domain": true }`
+     (and `www.<domain>`) to `routes` in `wrangler.jsonc`, then `bash $SKILL/scripts/deploy.sh <ws> production`;
+   - before: lower the DNS TTL; keep the old hosting running ≥ 7 days for rollback;
+   - after: `curl -sI` a sample of old URLs, submit `/sitemap.xml` in Google Search Console, re-test forms.
+   - Optional: put the workspace in a git repo with a CI deploy on push (wrangler-action).
+
+## Limits
+
+- Pages are found through links, sitemaps and the REST API; orphan pages with none of these are missed.
+- Listing pages (blog home, category, tag, author, pagination) are snapshots. New posts added later need a listing
+  generator in Astro (posts are available as `items` with dates and categories).
+- Subdirectory installs (example.com/blog/) export fine, but serving under a sub-path needs a Worker route like
+  `example.com/blog/*` instead of a custom domain.
+- If the REST API is blocked, only the crawl is used (less metadata: no dates/categories in frontmatter).

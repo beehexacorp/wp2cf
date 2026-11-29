@@ -1,0 +1,10 @@
+{
+  "name": "wp2cf",
+  "version": "0.1.0",
+  "description": "Migrate a WordPress site to a static Astro site on Cloudflare Workers, end to end: every URL kept, same look, verified and visually diffed before going live.",
+  "author": { "name": "Beehexa", "url": "https://www.beehexa.com" },
+  "homepage": "https://github.com/beehexacorp/wp2cf",
+  "repository": "https://github.com/beehexacorp/wp2cf",
+  "license": "MIT",
+  "keywords": ["wordpress", "migration", "cloudflare", "cloudflare-workers", "cloudflare-pages", "astro", "static-site", "agent-skill"]
+}

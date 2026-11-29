@@ -1,0 +1,24 @@
+---
+// Renders one migrated page: original <head> fragments + SEO tags, the theme shell, and the page body.
+import { site, shells, defaultShell, markCurrent, frag, type Item } from './site';
+interface Props { it: Pick<Item, 'permalink' | 'body'> & Partial<Item> }
+const { it } = Astro.props;
+const shell = (it.shell && shells[it.shell]) || defaultShell;
+const preview = import.meta.env.PUBLIC_PREVIEW === '1';
+const escTitle = (it.title ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const fill = (h: string) => markCurrent(h, it.permalink).split('<!--WP2CF-TITLE-->').join(escTitle);
+const html = fill(shell.before) + it.body + fill(shell.after);
+---
+<!doctype html>
+<html lang={it.lang || site.lang}>
+<head>
+<meta charset="utf-8" />
+{preview && <meta name="robots" content="noindex, nofollow" />}
+<Fragment set:html={it.seo || `<title>${it.title ?? site.name}</title>`} />
+<Fragment set:html={frag(it.head)} />
+</head>
+<body class={it.bodyClass}>
+<Fragment set:html={html} />
+<Fragment set:html={frag(it.foot)} />
+</body>
+</html>

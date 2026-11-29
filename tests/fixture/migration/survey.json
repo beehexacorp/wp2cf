@@ -1,0 +1,2 @@
+{ "input": "https://example.com/", "origin": "https://example.com", "hosts": ["example.com", "www.example.com"],
+  "name": "Example", "description": "Fixture site", "lang": "en-US", "sitemapPaths": ["/", "/hello-world/"], "risks": [] }

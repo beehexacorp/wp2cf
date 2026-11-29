@@ -1,0 +1,9 @@
+---
+import Page from '../lib/Page.astro';
+import { items, site } from '../lib/site';
+// Reuse the head (theme CSS) of the homepage so the 404 page looks like the site.
+const home = items.find((i) => i.permalink === site.basePath) ?? items[0];
+const body = `<section class="error-404 not-found" style="padding:4rem 1rem;text-align:center">
+  <h1 class="page-title">404</h1><p>Page not found.</p><p><a href="${site.basePath}">← ${site.name}</a></p></section>`;
+---
+<Page it={{ permalink: '/404/', title: `404 – ${site.name}`, body, head: home?.head, foot: home?.foot, lang: home?.lang, bodyClass: 'error404', seo: `<title>404 – ${site.name}</title><meta name="robots" content="noindex">` }} />

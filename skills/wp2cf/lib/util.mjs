@@ -1,0 +1,149 @@
+// Shared helpers for the wp2cf pipeline (no deps except cheerio, loaded by callers).
+import fs from 'node:fs';
+import path from 'node:path';
+
+export const UA = 'Mozilla/5.0 (compatible; wp2cf-migrator/1.0)';
+
+export function log(...a) { console.error('[wp2cf]', ...a); }
+
+export function args(argv = process.argv.slice(2)) {
+  const out = { _: [] };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith('--')) {
+      const [k, v] = a.slice(2).split('=');
+      if (v !== undefined) out[k] = v;
+      else if (argv[i + 1] && !argv[i + 1].startsWith('--')) out[k] = argv[++i];
+      else out[k] = true;
+    } else out._.push(a);
+  }
+  return out;
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** fetch with retries + polite backoff. Returns Response (ok or last failure). */
+export async function get(url, { tries = 4, accept, raw = false } = {}) {
+  let last;
+  for (let i = 0; i < tries; i++) {
+    try {
+      const res = await fetch(url, {
+        headers: { 'user-agent': UA, ...(accept ? { accept } : {}) },
+        redirect: 'follow',
+        signal: AbortSignal.timeout(60000),
+      });
+      if (res.status === 429 || res.status >= 500) {
+        last = res;
+        await sleep(1500 * (i + 1) ** 2);
+        continue;
+      }
+      return res;
+    } catch (e) {
+      last = e;
+      await sleep(1000 * (i + 1) ** 2);
+    }
+  }
+  if (last instanceof Error) throw new Error(`fetch failed ${url}: ${last.message}`);
+  return last;
+}
+
+export async function getJSON(url) {
+  const res = await get(url, { accept: 'application/json' });
+  if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status} ${url}`), { status: res.status });
+  const text = await res.text();
+  // Some hosts prepend garbage (BOM, PHP notices) before JSON.
+  const i = text.search(/[\[{]/);
+  return { data: JSON.parse(i > 0 ? text.slice(i) : text), headers: res.headers };
+}
+
+export async function getText(url) {
+  const res = await get(url);
+  return { ok: res.ok, status: res.status, url: res.url, text: res.ok ? await res.text() : '' };
+}
+
+/** Run fn over items with a concurrency limit. */
+export async function pool(items, limit, fn) {
+  const out = new Array(items.length);
+  let i = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (i < items.length) {
+      const idx = i++;
+      try { out[idx] = await fn(items[idx], idx); }
+      catch (e) { out[idx] = { error: e.message }; log('error', e.message); }
+    }
+  });
+  await Promise.all(workers);
+  return out;
+}
+
+export function readJSON(p, fallback) {
+  try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return fallback; }
+}
+export function writeJSON(p, v) {
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.writeFileSync(p, JSON.stringify(v, null, 2) + '\n');
+}
+export function writeFile(p, v) {
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.writeFileSync(p, v);
+}
+
+/** Frontmatter as YAML where every value is JSON (JSON ⊂ YAML) — trivially parseable, still human-editable. */
+export function frontmatter(obj, body) {
+  const lines = Object.entries(obj)
+    .filter(([, v]) => v !== undefined)
+    .map(([k, v]) => `${k}: ${JSON.stringify(v)}`);
+  return `---\n${lines.join('\n')}\n---\n${body}\n`;
+}
+
+/** Hosts considered "the site" (apex + www, http + https). */
+export function siteHosts(origin) {
+  const h = new URL(origin).hostname.replace(/^www\./, '');
+  return new Set([h, `www.${h}`]);
+}
+
+/** Path of a URL if it belongs to the site, else null. Keeps trailing slash, drops query/hash. */
+export function sitePath(u, base, hosts) {
+  try {
+    const url = new URL(u, base);
+    if (!/^https?:$/.test(url.protocol) || !hosts.has(url.hostname)) return null;
+    return decodeURI(url.pathname);
+  } catch { return null; }
+}
+
+/** Rewrite absolute same-site URLs in an HTML/CSS/JSON string to root-relative ones.
+ *  https://site.com/a -> /a ; https://site.com -> / ; https:\/\/site.com\/a -> \/a */
+export function relativize(str, hosts) {
+  let out = str;
+  for (const h of hosts) {
+    const esc = h.replace(/\./g, '\\.');
+    out = out
+      .replace(new RegExp(`https?:\\\\/\\\\/${esc}(?:\\\\/|(?=["'\\s?#)<,]|$))`, 'g'), '\\/')
+      .replace(new RegExp(`(?<![\\w.-])(?:https?:)?//${esc}(?:/|(?=["'\\s?#)<,]|$))`, 'g'), '/');
+  }
+  return out;
+}
+
+export function slugify(s) {
+  return String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'item';
+}
+
+export function hash(s) {
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+}
+
+/** Workspace layout for one migration. */
+export function workspace(dir) {
+  return {
+    root: dir,
+    survey: path.join(dir, 'migration/survey.json'),
+    raw: path.join(dir, 'migration/raw'),
+    report: path.join(dir, 'migration/report.md'),
+    content: path.join(dir, 'content'),
+    data: path.join(dir, 'content/_data'),
+    public: path.join(dir, 'public'),
+  };
+}
