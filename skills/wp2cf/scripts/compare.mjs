@@ -95,7 +95,7 @@ for (const vp of VIEWPORTS) {
     const oldUrl = new URL(encodeURI(p), survey.origin).href;
     const newUrl = new URL(encodeURI(p), a.target).href;
     const [o, n] = [await shot(ctx, oldUrl), await shot(ctx, newUrl)];
-    const file = path.join(outDir, `${slugify(p) || 'home'}-${vp.name}.png`);
+    const file = path.join(outDir, `${p.replace(/^\/+|\/+$/g, '') ? slugify(p) : 'home'}-${vp.name}.png`);
     let r = { path: p, viewport: vp.name, old: o.status, new: n.status };
     if (o.buf && n.buf) {
       const c = await composite(ctx, o.buf, n.buf, file);

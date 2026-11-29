@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Step 2 — export. Usage: export.mjs --out <workspace> [--max-pages 5000] [--concurrency 6]
+// Step 2 — export. Usage: export.mjs --out <workspace> [--sample] [--max-pages 5000] [--concurrency 6] [--no-crawl]
+// --sample: only 3 pages (homepage, one content page, one listing page) — a quick demo of the migrated site.
 // REST metadata (posts/pages/CPTs, terms, authors, media) + crawl of every public URL. Each URL becomes
 // content/<path>.html = frontmatter (metadata, SEO head, shell + fragment ids) + the page's main content HTML.
 // Theme chrome (header/sidebar/footer) is deduplicated into content/_data/shells.json, CSS/JS into fragments.json.
@@ -17,6 +18,7 @@ const survey = readJSON(ws.survey);
 if (!survey) { console.error('run survey.mjs first'); process.exit(1); }
 const MAX = Number(a['max-pages'] || 5000);
 const CONC = Number(a.concurrency || 6);
+const SAMPLE = !!a.sample;
 const { origin } = survey;
 const hosts = new Set(survey.hosts);
 const basePath = (new URL(survey.input.startsWith('http') ? survey.input : `https://${survey.input}`).pathname.replace(/[^/]*$/, '')) || '/';
@@ -44,23 +46,31 @@ async function all(route, fields) {
 const meta = new Map(); // path -> REST record
 const terms = { categories: [], tags: [], authors: [] };
 const mediaById = new Map();
-if (survey.rest) {
-  const itemFields = 'id,type,date,date_gmt,modified,modified_gmt,slug,status,link,title,excerpt,author,featured_media,categories,tags,parent,menu_order,template,comment_status';
+const itemFields = 'id,type,date,date_gmt,modified,modified_gmt,slug,status,link,title,excerpt,author,featured_media,categories,tags,parent,menu_order,template,comment_status';
+const one = async (route, q) => { try { return (await getJSON(restUrl(route, q))).data; } catch { return []; } };
+const addMeta = (items, rest_base) => { for (const it of items) { const p = sitePath(it.link, origin, hosts); if (p) meta.set(p, { ...it, rest_base }); } };
+const addMedia = (list) => { for (const m of list) { mediaById.set(m.id, { src: sitePath(m.source_url, origin, hosts) || m.source_url, alt: m.alt_text }); assets.collect(JSON.stringify(m), origin); } };
+if (survey.rest && !SAMPLE) {
   const types = survey.types.filter((t) => typeof survey.counts[t.rest_base] === 'number' && survey.counts[t.rest_base] > 0);
   for (const t of types) {
     const items = await all(`/wp/v2/${t.rest_base}`, itemFields);
     log(`REST ${t.rest_base}: ${items.length}`);
-    for (const it of items) { const p = sitePath(it.link, origin, hosts); if (p) meta.set(p, { ...it, rest_base: t.rest_base }); }
+    addMeta(items, t.rest_base);
   }
   terms.categories = await all('/wp/v2/categories', 'id,name,slug,description,parent,count,link');
   terms.tags = await all('/wp/v2/tags', 'id,name,slug,description,count,link');
   terms.authors = await all('/wp/v2/users', 'id,name,slug,description,link');
-  for (const m of await all('/wp/v2/media', 'id,source_url,alt_text,media_details')) {
-    mediaById.set(m.id, { src: sitePath(m.source_url, origin, hosts) || m.source_url, alt: m.alt_text });
-    // queue every generated size so srcset/lightbox links keep working
-    assets.collect(JSON.stringify(m), origin);
-  }
+  addMedia(await all('/wp/v2/media', 'id,source_url,alt_text,media_details')); // every generated size, so srcset/lightbox links keep working
   log(`REST terms: ${terms.categories.length} categories, ${terms.tags.length} tags, ${terms.authors.length} authors, ${mediaById.size} media`);
+} else if (survey.rest) {
+  // sample: just enough metadata to pick pages and fill their frontmatter
+  addMeta(await one('/wp/v2/posts', `per_page=2&_fields=${itemFields}`), 'posts');
+  if (!meta.size) addMeta((await one('/wp/v2/pages', `per_page=5&_fields=${itemFields}`)).filter((x) => sitePath(x.link, origin, hosts) !== basePath).slice(0, 2), 'pages');
+  terms.categories = (await one('/wp/v2/categories', 'per_page=100&orderby=count&order=desc&_fields=id,name,slug,description,parent,count,link')).filter((c) => c.count > 0);
+  const ids = (k) => [...new Set([...meta.values()].flatMap((m) => [].concat(m[k] || [])))].filter(Boolean).join(',');
+  if (ids('tags')) terms.tags = await one('/wp/v2/tags', `include=${ids('tags')}&_fields=id,name,slug,description,count,link`);
+  if (ids('author')) terms.authors = await one('/wp/v2/users', `include=${ids('author')}&_fields=id,name,slug,description,link`);
+  if (ids('featured_media')) addMedia(await one('/wp/v2/media', `include=${ids('featured_media')}&_fields=id,source_url,alt_text,media_details`));
 }
 
 // ---------- 2. Crawl (raw HTML kept in migration/raw → rerun later steps with --no-crawl) ----------
@@ -75,11 +85,26 @@ if (!crawl) {
     if (!p.startsWith(basePath) || SKIP.test(p) || assets.isAsset(p)) return;
     seen.add(p); queue.push(p);
   };
-  enqueue(basePath);
-  for (const p of meta.keys()) enqueue(p);
-  for (const p of survey.sitemapPaths || []) enqueue(p);
-  for (const t of [...terms.categories, ...terms.tags, ...terms.authors]) enqueue(sitePath(t.link, origin, hosts));
   crawl = { pages: {}, redirects: [], failures: [] };
+  if (SAMPLE) {
+    // targets = homepage + one content page + one listing page; references = one more page of the same
+    // templates, fetched only so the theme shell can be found by diffing (they are not exported)
+    const isListing = (p) => /\/(category|tag|author)\/|\/page\/\d+\/?$/.test(p);
+    const content = [...meta.keys()].filter((p) => p !== basePath);
+    const fromSitemap = (survey.sitemapPaths || []).filter((p) => p !== basePath && p.startsWith(basePath));
+    const contentPicks = (content.length ? content : fromSitemap.filter((p) => !isListing(p))).slice(0, 2);
+    const catLinks = terms.categories.map((c) => sitePath(c.link, origin, hosts)).filter(Boolean);
+    const listingPicks = (catLinks.length ? catLinks : fromSitemap.filter(isListing)).slice(0, 2);
+    if (!listingPicks.length && content.length) listingPicks.push(`${basePath}page/2/`);
+    crawl.sample = { targets: [basePath, contentPicks[0], listingPicks[0]].filter(Boolean), references: [contentPicks[1], listingPicks[1]].filter(Boolean) };
+    log(`sample: ${crawl.sample.targets.join(' , ')} (refs: ${crawl.sample.references.join(' , ') || 'none'})`);
+    for (const p of [...crawl.sample.targets, ...crawl.sample.references]) enqueue(p);
+  } else {
+    enqueue(basePath);
+    for (const p of meta.keys()) enqueue(p);
+    for (const p of survey.sitemapPaths || []) enqueue(p);
+    for (const t of [...terms.categories, ...terms.tags, ...terms.authors]) enqueue(sitePath(t.link, origin, hosts));
+  }
   fs.mkdirSync(ws.raw, { recursive: true });
   let done = 0;
   const work = async (p) => {
@@ -94,7 +119,7 @@ if (!crawl) {
     const file = `${hash(p)}.html`;
     fs.writeFileSync(path.join(ws.raw, file), html);
     crawl.pages[p] = file;
-    for (const m of html.matchAll(/(?:href|src)=["']([^"'#]+)[^"']*["']/g)) { // links + iframes (WP post embeds)
+    if (!SAMPLE) for (const m of html.matchAll(/(?:href|src)=["']([^"'#]+)[^"']*["']/g)) { // links + iframes (WP post embeds)
       const raw = m[1].replace(/&amp;/g, '&');
       if (!raw.includes('?')) enqueue(sitePath(raw, url, hosts));
     }
@@ -143,7 +168,10 @@ function prepare(p) {
   const seo = $(SEO_SEL).toArray().map((el) => $.html(el)).join('\n');
   const title = $('head title').text().trim();
   $(SEO_SEL).remove();
-  const keep = (el) => { const h = $.html(el); return $(el).is('script') && DROP_SCRIPT.test(h) ? null : frag(h); };
+  // drop by src (external) or by id + opening code (inline) — never by a word buried in a config object
+  // (e.g. a theme's settings JSON mentioning "recaptcha" must survive, the theme JS needs it)
+  const dropScript = (el) => { const $e = $(el); const src = $e.attr('src'); return DROP_SCRIPT.test(src || `${$e.attr('id') || ''} ${($e.html() || '').slice(0, 300)}`); };
+  const keep = (el) => ($(el).is('script') && dropScript(el) ? null : frag($.html(el)));
   const head = $('head').children(HEAD_KEEP).toArray().map(keep).filter(Boolean);
   // scripts/styles in <body> become foot fragments (order kept); removed from the DOM so shells stay clean
   const foot = [];
@@ -241,9 +269,11 @@ for (const [k, ps] of groups) {
   rootPath.set(k, diffs.length ? lca(diffs) : null);
 }
 
+const refs = new Set(crawl.sample?.references || []);
 const pages = new Map();
 for (const [k, ps] of groups) {
   for (const p of ps) {
+    if (refs.has(p)) continue; // sample references only helped find the shell
     const P = prepare(p);
     const { $ } = P;
     const rp = rootPath.get(k);
@@ -267,6 +297,14 @@ for (const [k, ps] of groups) {
 
 // ---------- 4. Write content ----------
 fs.rmSync(path.join(ws.content, 'pages'), { recursive: true, force: true });
+// sample: links to pages that were not migrated go to the live site, so the demo has no dead links
+const migrated = new Set([...pages.keys()].map((p) => p.replace(/\/+$/, '') || '/'));
+const toOrigin = (html) => !crawl.sample ? html : html.replace(/(href=["'])(\/(?!\/)[^"'#?]*)/g, (m, pre, p) => {
+  let d = p; try { d = decodeURI(p); } catch {}
+  return assets.isAsset(d) || migrated.has(d.replace(/\/+$/, '') || '/') ? m : `${pre}${origin}${p}`;
+});
+for (const sh of Object.values(shells)) { sh.before = toOrigin(sh.before); sh.after = toOrigin(sh.after); }
+for (const c of pages.values()) c.body = toOrigin(c.body);
 const catById = new Map(terms.categories.map((t) => [t.id, t.slug]));
 const tagById = new Map(terms.tags.map((t) => [t.id, t.slug]));
 const userById = new Map(terms.authors.map((t) => [t.id, t.slug]));
@@ -320,7 +358,8 @@ const result = {
   pages: pages.size, kinds: count((i) => i.kind), templates: groups.size,
   shells: Object.keys(shells).length, fragments: Object.keys(fragments).length,
   redirects: crawl.redirects.length, failures: crawl.failures.length,
-  restItemsNotCrawled: [...meta.keys()].filter((p) => !pages.has(p)).length,
+  restItemsNotCrawled: crawl.sample ? 0 : [...meta.keys()].filter((p) => !pages.has(p)).length,
+  sample: crawl.sample ? crawl.sample.targets : undefined,
   assets: assets.summary(), pagesWithForms: index.filter((i) => i.forms).length,
 };
 writeJSON(path.join(ws.root, 'migration/export.json'), result);

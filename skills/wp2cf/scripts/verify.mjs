@@ -43,7 +43,9 @@ function served(p) {
 
 const missingOld = [];
 const basePath = readJSON(path.join(ws.data, 'site.json'), {}).basePath || '/';
-const oldPaths = new Set([...Object.keys(crawl.pages), ...(survey.sitemapPaths || [])].filter((p) => p.startsWith(basePath)));
+// sample runs only promise their 3 target pages
+const oldPaths = new Set(crawl.sample ? crawl.sample.targets.filter((p) => crawl.pages[p])
+  : [...Object.keys(crawl.pages), ...(survey.sitemapPaths || [])].filter((p) => p.startsWith(basePath)));
 for (const p of oldPaths) if (!served(p)) missingOld.push(p);
 
 // internal links / assets in built HTML

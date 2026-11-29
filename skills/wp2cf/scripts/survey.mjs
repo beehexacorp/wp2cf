@@ -10,6 +10,7 @@ if (!input || !a.out) { console.error('usage: survey.mjs <url> --out <dir>'); pr
 const ws = workspace(a.out);
 
 const home = await getText(input.startsWith('http') ? input : `https://${input}`);
+if (home.error) { console.error(`homepage unreachable: ${home.error}`); process.exit(1); }
 if (!home.ok) { console.error(`homepage HTTP ${home.status}`); process.exit(1); }
 const origin = new URL(home.url).origin; // after redirects: canonical scheme + host
 const hosts = siteHosts(origin);

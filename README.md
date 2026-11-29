@@ -8,8 +8,13 @@ still works, compares screenshots of the old and new site, fixes what differs, a
 Going live waits for your OK.
 
 ```
-/wp2cf https://your-wordpress-site.com
+/wp2cf https://your-wordpress-site.com          # sample: 3 pages + preview, in ~2 minutes
+/wp2cf https://your-wordpress-site.com --full   # the whole site
 ```
+
+Every run starts as a **sample**: the homepage, one content page and one listing page are migrated and deployed
+to a preview URL, so the owner can see the result in a couple of minutes. Links to pages that were not migrated
+go to the live site. Run `--full` when the owner is happy.
 
 No WordPress admin login, SSH or database dump needed: only the public site.
 
@@ -52,6 +57,15 @@ cp -r wp2cf/skills/wp2cf ~/.claude/skills/wp2cf
 
 ```bash
 bash skills/wp2cf/scripts/run.sh https://your-wordpress-site.com
+```
+
+Optional config `~/.config/wp2cf/env` (sourced by the scripts):
+
+```bash
+CLOUDFLARE_API_TOKEN=<token>             # Workers Scripts Edit (+ Workers Routes / DNS Edit on the preview zone)
+CLOUDFLARE_ACCOUNT_ID=<account id>
+WP2CF_PREVIEW_ZONE=previews.example.net  # previews at https://<site-slug>.previews.example.net
+WP2CF_WORKSPACE=$HOME/wp2cf-sites
 ```
 
 Requirements: Node.js 22.12+, npm, bash, curl. Playwright + Chromium are installed on first use for screenshots

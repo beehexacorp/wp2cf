@@ -4,7 +4,7 @@ description: Migrate a public WordPress website to a static Astro site hosted on
 license: MIT
 compatibility: Needs Node.js 22.12+, npm, bash and curl. Visual compare installs Playwright + Chromium on first use. Deploying needs a Cloudflare account.
 metadata:
-  version: "0.1.0"
+  version: "0.2.0"
   repository: https://github.com/beehexacorp/wp2cf
 ---
 
@@ -43,14 +43,24 @@ verify and compare results.
 
 ## Steps
 
-1. **Run the pipeline** (survey → export → scaffold → build → verify → local `wrangler dev` → visual compare):
+1. **Run the pipeline.** By default a run is a **sample**: only 3 pages — the homepage, one content page (post or
+   page) and one listing page (category/tag/blog page) — exported, built, compared and **deployed as a preview**.
+   Links to pages that were not migrated point to the live site, so the demo has no dead links. Use it to show
+   the owner the result before migrating everything:
    ```bash
-   bash $SKILL/scripts/run.sh <url> [workspace]          # add --max-pages 50 for a quick trial
+   bash $SKILL/scripts/run.sh <url> [workspace]           # sample: 3 pages + preview deploy
+   bash $SKILL/scripts/run.sh <url> [workspace] --full    # the whole site
    ```
-   Default workspace: `${WP2CF_WORKSPACE:-$PWD/wp2cf-sites}/<domain>`. Sites with > 5000 URLs: add
-   `--max-pages 20000`. Be gentle with small hosts: `--concurrency 2`. After template fixes, rerun the export
-   without crawling again: `node $SKILL/scripts/export.mjs --out <ws> --no-crawl` (reuses `migration/raw/`).
-   Read the JSON summary. Stop and tell the user if the site is not WordPress or the homepage fails.
+   Config (optional) `~/.config/wp2cf/env`, sourced by the scripts: `CLOUDFLARE_API_TOKEN`,
+   `CLOUDFLARE_ACCOUNT_ID`, `WP2CF_PREVIEW_ZONE` (preview at `https://<site-slug>.<zone>`; one label deep so the
+   zone's Universal SSL covers it), `WP2CF_WORKSPACE` (default `$PWD/wp2cf-sites`), `WP2CF_NO_DEPLOY=1`,
+   `WP2CF_NO_COMPARE=1`.
+   Full runs: sites with > 5000 URLs need `--max-pages 20000`; be gentle with small hosts: `--concurrency 2`.
+   After template fixes, rerun the export without crawling: `node $SKILL/scripts/export.mjs --out <ws> --no-crawl`
+   (reuses `migration/raw/`; keeps sample/full mode).
+   Read the JSON summary (it includes `preview`). Stop and tell the user if the site is not WordPress or the
+   homepage fails. For a sample run, do steps 3 and 6 (visual check, short report with the preview URL) and stop;
+   steps 2, 4, 5, 7 are for `--full`.
 2. **Coverage must be 100%.** `migration/verify.json` → `missingOld` = old URLs that would 404. Usual causes:
    the crawl limit, pages reachable only via JS or forms, query-string URLs. Fix (enqueue them, or add a redirect),
    rebuild with `npx astro build`, rerun `node $SKILL/scripts/verify.mjs --out <ws>`. For each `brokenInternal`
@@ -73,11 +83,12 @@ verify and compare results.
    - files > 25 MB (`assetsLeftOnOrigin`) → an R2 bucket + redirect, or another host;
    - `?p=123` / `?page_id=` shortlinks are not covered by `_redirects` (path-only matching).
    Ask the user only for real choices (e.g. where form submissions should go); decide the rest.
-5. **Preview deploy** (safe: noindex, no DNS change):
+5. **Preview deploy** (safe: noindex; `run.sh` already does it unless `WP2CF_NO_DEPLOY=1`):
    ```bash
    bash $SKILL/scripts/deploy.sh <workspace> preview
    ```
-   → `https://<name>-preview.<account-subdomain>.workers.dev`. Auth: `CLOUDFLARE_API_TOKEN` (Workers Scripts Edit;
+   → `https://<site-slug>.<WP2CF_PREVIEW_ZONE>` if set (wrangler refuses if that hostname already has a DNS
+   record — never delete records to make room), plus `https://<name>-preview.<account-subdomain>.workers.dev`. Auth: `CLOUDFLARE_API_TOKEN` (Workers Scripts Edit;
    plus `CLOUDFLARE_ACCOUNT_ID` if the token sees several accounts) or `npx wrangler login`. Rerun `compare.mjs`
    against the preview URL once.
 6. **Report** — write `migration/report.md` in the user's language: pages migrated by kind, coverage, visual diff

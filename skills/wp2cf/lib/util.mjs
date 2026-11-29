@@ -57,7 +57,8 @@ export async function getJSON(url) {
 }
 
 export async function getText(url) {
-  const res = await get(url);
+  let res;
+  try { res = await get(url, { tries: 2 }); } catch (e) { return { ok: false, status: 0, url, text: '', error: e.message }; }
   return { ok: res.ok, status: res.status, url: res.url, text: res.ok ? await res.text() : '' };
 }
 
