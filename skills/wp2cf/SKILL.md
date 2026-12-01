@@ -71,6 +71,13 @@ verify and compare results.
    rebuild with `npx astro build`, rerun `node $SKILL/scripts/verify.mjs --out <ws>`. For each `brokenInternal`
    target, check the old site (`curl -sI <origin><path>`): links that were already broken there are fine — list
    them in the report.
+   **100% is not proof the crawl was complete** — it only covers URLs the crawler found. On every new site,
+   check against the live WordPress before calling a full run done: REST counts (`survey.json` → `counts`) vs
+   exported kinds (`export.json` → `kinds`); every listing (blog, category, archive) reaches its last page and
+   lists every post; pagination by Query Loop (`?query-N-page=`), `?paged=`, or load-more/infinite scroll; all
+   sitemaps (`survey.json` → `sitemap.sources`). Put the result in the report.
+   **A new kind of gap = a new test:** add the case to `tests/mock-wp.mjs` + `tests/crawl.test.mjs`, fix,
+   add a CHANGELOG entry and bump the version (the variux.com Query Loop case is the first one).
 3. **Visual check — look at the images yourself.** `migration/compare/report.json` (worst first) and the PNGs
    (old | new | red diff). Target: average < 2% and no page > 10%, desktop and mobile. Typical fixes:
    - missing JS behaviour (menu toggle, slider, embeds) → a script was dropped by `DROP_SCRIPT`; relax it and

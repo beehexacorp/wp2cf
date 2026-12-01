@@ -11,6 +11,7 @@
   Query URLs in sitemaps (plain permalinks) are crawled too.
 - Fix: verify reported 100% coverage for `?query` URLs because it dropped the query. It now checks each old query
   URL, reports `queryLinks`, `crawlTruncated` and `goneOnOld` (sitemap URLs already 404 on the old site).
+- SKILL.md: completeness check against the live site on every new migration; each new gap becomes a mock-wp test.
 - Hitting `--max-pages` is reported (`crawlTruncated`, warning) instead of silently cutting the crawl.
 - Query pages stay out of `sitemap.xml`.
 - Tests: `tests/mock-wp.mjs` (local fake WordPress with the variux.com pagination case), `tests/crawl.test.mjs`,
