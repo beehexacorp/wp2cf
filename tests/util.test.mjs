@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { relativize, siteHosts, sitePath, slugify, frontmatter, hash } from '../skills/wp2cf/lib/util.mjs';
+import { relativize, siteHosts, sitePath, queryPath, slugify, frontmatter, hash } from '../skills/wp2cf/lib/util.mjs';
 
 const H = siteHosts('https://example.com');
 
@@ -33,4 +33,20 @@ test('frontmatter is JSON-valued YAML', () => {
 test('hash is stable', () => {
   assert.equal(hash('abc'), hash('abc'));
   assert.notEqual(hash('abc'), hash('abd'));
+});
+
+test('queryPath maps content queries to static paths, ignores tracking params', () => {
+  const q = (u, b = 'https://example.com/blogs/') => queryPath(u, b, H);
+  assert.deepEqual(q('?query-9-page=2'), { from: '/blogs/?query-9-page=2', to: '/blogs/query-9-page/2/', base: '/blogs/', key: 'query-9-page=2' });
+  assert.equal(q('https://www.example.com/blogs/?query-9-page=3&utm_source=x').to, '/blogs/query-9-page/3/');
+  assert.equal(q('/?paged=2').to, '/page/2/');
+  assert.equal(q('/?page_id=5').to, '/page_id/5/');
+  assert.equal(q('/news?p=12&cat=3').from, '/news?cat=3&p=12'); // sorted, stable key
+  assert.equal(q('/news?p=12&cat=3').to, '/news/cat/3/p/12/');
+  assert.equal(q('/?utm_source=x&fbclid=1'), null);
+  assert.equal(q('/?s=hello'), null);           // search: not static content
+  assert.equal(q('/a/?replytocom=5'), null);
+  assert.equal(q('/a/'), null);
+  assert.equal(q('https://other.com/?p=1'), null);
+  assert.equal(q('/?p=<script>'), null);         // unsafe values never become paths
 });

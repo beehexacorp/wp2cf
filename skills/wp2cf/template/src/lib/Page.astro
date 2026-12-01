@@ -8,11 +8,17 @@ const preview = import.meta.env.PUBLIC_PREVIEW === '1';
 const escTitle = (it.title ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const fill = (h: string) => markCurrent(h, it.permalink).split('<!--WP2CF-TITLE-->').join(escTitle);
 const html = fill(shell.before) + it.body + fill(shell.after);
+// Old query URLs of this page (/blogs/?query-9-page=2, /?p=12): a static host serves this page for them,
+// so send the visitor to where that content lives now. Keys = content params only, sorted (see util.mjs).
+const aliasScript = it.queryAliases && Object.keys(it.queryAliases).length
+  ? `<script id="wp2cf-query-alias">(function(m){var q=location.search.slice(1).split('&').filter(function(x){return /^(query-\\d+-page|paged|page|page_id|p|cat|tag|author|m|year|monthnum|day|cpage|e-page-[\\w-]+|product-page)=[\\w-]+$/.test(x)}).sort().join('&');if(q&&m[q])location.replace(m[q]+location.hash)})(${JSON.stringify(it.queryAliases).replace(/</g, '\\u003c')})</script>`
+  : '';
 ---
 <!doctype html>
 <html lang={it.lang || site.lang}>
 <head>
 <meta charset="utf-8" />
+{aliasScript && <Fragment set:html={aliasScript} />}
 {preview && <meta name="robots" content="noindex, nofollow" />}
 <Fragment set:html={it.seo || `<title>${it.title ?? site.name}</title>`} />
 <Fragment set:html={frag(it.head)} />
