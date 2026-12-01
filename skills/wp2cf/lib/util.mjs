@@ -112,6 +112,29 @@ export function sitePath(u, base, hosts) {
   } catch { return null; }
 }
 
+/** Query parameters that select different WordPress content (pagination, plain permalinks, archives).
+ *  Anything else (utm_*, replytocom, s, fbclid, ver, …) is dropped: it does not change the page. */
+export const CONTENT_QUERY = /^(query-\d+-page|paged|page|page_id|p|cat|tag|author|m|year|monthnum|day|cpage|e-page-[\w-]+|product-page)$/;
+const PAGING = /^(paged|page)$/;
+
+/** Static path for a same-site URL whose query string selects content, else null.
+ *  /blogs/?query-9-page=2 → { from: '/blogs/?query-9-page=2', to: '/blogs/query-9-page/2/', base: '/blogs/', key: 'query-9-page=2' }
+ *  /?paged=3 → to '/page/3/' (WordPress' own pretty form). `from` keeps only content params, sorted. */
+export function queryPath(u, base, hosts) {
+  let url;
+  try { url = new URL(u, base); } catch { return null; }
+  if (!/^https?:$/.test(url.protocol) || !hosts.has(url.hostname) || !url.search) return null;
+  const kept = [...url.searchParams].filter(([k, v]) => CONTENT_QUERY.test(k) && /^[\w-]+$/.test(v))
+    .sort(([a], [b]) => a.localeCompare(b));
+  if (!kept.length) return null;
+  let basePath;
+  try { basePath = decodeURI(url.pathname); } catch { return null; }
+  const key = kept.map(([k, v]) => `${k}=${v}`).join('&');
+  const dir = basePath.endsWith('/') ? basePath : `${basePath}/`;
+  const to = dir + kept.map(([k, v]) => (PAGING.test(k) ? `page/${v}/` : `${k}/${v}/`)).join('');
+  return { from: `${basePath}?${key}`, to, base: basePath, key };
+}
+
 /** Rewrite absolute same-site URLs in an HTML/CSS/JSON string to root-relative ones.
  *  https://site.com/a -> /a ; https://site.com -> / ; https:\/\/site.com\/a -> \/a */
 export function relativize(str, hosts) {

@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as cheerio from 'cheerio';
-import { args, get, getJSON, log, readJSON, writeJSON, writeFile, workspace, sitePath, relativize, frontmatter, hash, pool } from '../lib/util.mjs';
+import { args, get, getJSON, log, readJSON, writeJSON, writeFile, workspace, sitePath, queryPath, relativize, frontmatter, hash, pool } from '../lib/util.mjs';
 import { Assets } from '../lib/assets.mjs';
 
 const a = args();
@@ -80,12 +80,22 @@ if (!crawl) {
   const SKIP = /^\/(wp-admin|wp-login\.php|wp-json|xmlrpc\.php|wp-cron\.php|wp-signup\.php|wp-activate\.php|cgi-bin)|\/(feed|trackback)\/?$|\/amp\/?$/;
   const queue = [];
   const seen = new Set();
+  let truncated = 0;
   const enqueue = (p) => {
-    if (!p || seen.has(p) || seen.size >= MAX) return;
+    if (!p || seen.has(p)) return;
     if (!p.startsWith(basePath) || SKIP.test(p) || assets.isAsset(p)) return;
+    if (seen.size >= MAX) { truncated++; return; }
     seen.add(p); queue.push(p);
   };
-  crawl = { pages: {}, redirects: [], failures: [] };
+  // query-string URLs that select content (Query Loop pagination ?query-9-page=2, ?paged=2, ?page_id=5 …):
+  // crawled at their original URL, stored under a static path (crawl.queries: static path -> old URL)
+  const queries = {};
+  const enqueueQuery = (q) => {
+    if (!q || seen.has(q.to) || !q.base.startsWith(basePath) || SKIP.test(q.base)) return;
+    queries[q.to] = q.from;
+    enqueue(q.to);
+  };
+  crawl = { pages: {}, queries, aliases: {}, redirects: [], failures: [] };
   if (SAMPLE) {
     // targets = homepage + one content page + one listing page; references = one more page of the same
     // templates, fetched only so the theme shell can be found by diffing (they are not exported)
@@ -103,17 +113,25 @@ if (!crawl) {
     enqueue(basePath);
     for (const p of meta.keys()) enqueue(p);
     for (const p of survey.sitemapPaths || []) enqueue(p);
+    for (const u of survey.sitemapQueries || []) enqueueQuery(queryPath(u, origin, hosts));
     for (const t of [...terms.categories, ...terms.tags, ...terms.authors]) enqueue(sitePath(t.link, origin, hosts));
   }
   fs.mkdirSync(ws.raw, { recursive: true });
   let done = 0;
   const work = async (p) => {
-    const url = new URL(encodeURI(p), origin).href;
+    const old = queries[p] || p; // the URL as the old site knows it
+    const url = new URL(encodeURI(old), origin).href;
     let res;
-    try { res = await get(url, { tries: 3 }); } catch { crawl.failures.push([p, 'error']); return; }
+    try { res = await get(url, { tries: 3 }); } catch { crawl.failures.push([old, 'error']); return; }
     const finalPath = sitePath(res.url, origin, hosts);
-    if (finalPath !== p) { crawl.redirects.push([p, finalPath || res.url, 301]); enqueue(finalPath); return; }
-    if (!res.ok) { crawl.failures.push([p, res.status]); return; }
+    const finalQ = queryPath(res.url, origin, hosts);
+    const finalOld = finalQ ? finalQ.from : finalPath;
+    if (finalOld !== old) { // e.g. ?p=12 → /hello-world/ on a site with pretty permalinks
+      crawl.redirects.push([old, finalOld || res.url, 301]);
+      if (finalQ) enqueueQuery(finalQ); else enqueue(finalPath);
+      return;
+    }
+    if (!res.ok) { crawl.failures.push([old, res.status]); return; }
     if (!/text\/html/.test(res.headers.get('content-type') || '')) return;
     const html = await res.text();
     const file = `${hash(p)}.html`;
@@ -122,14 +140,28 @@ if (!crawl) {
     if (!SAMPLE) for (const m of html.matchAll(/(?:href|src)=["']([^"'#]+)[^"']*["']/g)) { // links + iframes (WP post embeds)
       const raw = m[1].replace(/&amp;/g, '&');
       if (!raw.includes('?')) enqueue(sitePath(raw, url, hosts));
+      else { const q = queryPath(raw, url, hosts); if (q) enqueueQuery(q); else enqueue(sitePath(raw, url, hosts)); }
     }
     if (++done % 50 === 0) log(`crawled ${done}, queued ${queue.length}, seen ${seen.size}`);
   };
   while (queue.length) await pool(queue.splice(0, queue.length), CONC, work);
+  // a query the old site ignored (same main content as its base page) is not a page of its own:
+  // keep it as an alias of the base page — a static host serves the base page for it anyway
+  const mainText = (file) => { const $ = cheerio.load(fs.readFileSync(path.join(ws.raw, file), 'utf8')); $('script, style, noscript, form').remove(); return $('body').text().replace(/\s+/g, ' ').trim(); };
+  for (const [to, from] of Object.entries(queries)) {
+    const b = from.split('?')[0];
+    if (!crawl.pages[to]) continue;
+    if (crawl.pages[b] && mainText(crawl.pages[to]) === mainText(crawl.pages[b])) {
+      crawl.aliases[from] = b; delete crawl.pages[to]; delete queries[to];
+    }
+  }
+  for (const to of Object.keys(queries)) if (!crawl.pages[to]) delete queries[to];
+  crawl.truncated = truncated;
+  if (truncated) log(`WARNING: crawl stopped at --max-pages ${MAX}: ${truncated} more URLs were found and NOT exported — rerun with a higher --max-pages`);
   writeJSON(crawlFile, crawl);
 }
 const pagePaths = Object.keys(crawl.pages);
-log(`crawl: ${pagePaths.length} pages, ${crawl.redirects.length} redirects, ${crawl.failures.length} failures`);
+log(`crawl: ${pagePaths.length} pages (${Object.keys(crawl.queries || {}).length} from query URLs), ${crawl.redirects.length} redirects, ${crawl.failures.length} failures`);
 
 // ---------- 3. Split every page into: head/foot fragments, theme shell, editable content ----------
 const shells = {};     // id -> {before, after, sample}
@@ -138,6 +170,13 @@ const DROP_SCRIPT = /wp-emoji|emoji-release|comment-reply|contact-form-7|wpcf7|r
 const NAV_STATE = /\b(current-menu-item|current_page_item|current-menu-ancestor|current-menu-parent|current_page_parent|current_page_ancestor|current-cat|current-post-ancestor)\b/g;
 const SEO_SEL = 'head title, head meta[name=description], head meta[name=robots], head meta[name^="twitter:"], head meta[property^="og:"], head meta[property^="article:"], head link[rel=canonical], head link[rel=alternate][hreflang], head link[rel=prev], head link[rel=next], script[type="application/ld+json"]';
 const HEAD_KEEP = 'link[rel=stylesheet], link[rel=preload], link[rel=preconnect], link[rel=dns-prefetch], link[rel=icon], link[rel="shortcut icon"], link[rel=apple-touch-icon], link[rel=modulepreload], style, script, noscript, meta[name=viewport], meta[name=theme-color], meta[name="google-site-verification"], meta[name="facebook-domain-verification"]';
+// query-string URLs → where they live on the static site (own page, base page, or redirect target)
+const queryOld = crawl.queries || {}; // static path -> old URL
+const queryTarget = new Map();
+for (const [to, from] of Object.entries(queryOld)) queryTarget.set(from, to);
+for (const [from, b] of Object.entries(crawl.aliases || {})) queryTarget.set(from, b);
+for (const [from, to] of crawl.redirects) if (from.includes('?') && to.startsWith('/')) queryTarget.set(from, to);
+const resolveQuery = (from) => { let t = queryTarget.get(from); if (t && t.includes('?')) t = queryTarget.get(t); return t && !t.includes('?') ? t : null; };
 const readRaw = (p) => fs.readFileSync(path.join(ws.raw, crawl.pages[p]), 'utf8');
 const textOf = (h) => cheerio.load(h || '').text().replace(/\s+/g, ' ').trim();
 const escHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -163,6 +202,14 @@ function prepare(p) {
     if (kind !== 'search') $f.find('input[type=hidden]').remove(); // nonces/post ids: useless statically, break dedupe
     forms.push(`${kind}:${($f.attr('id') || $f.attr('class') || $f.attr('action') || '').slice(0, 60)}`);
     $f.attr('data-wp2cf-form', kind);
+  });
+  // links like ?query-9-page=2 would serve the base page on a static host → point them at the exported page
+  const pageUrl = new URL(encodeURI(queryOld[p] || p), origin).href;
+  $('a[href*="?"]').each((_, el) => {
+    const href = $(el).attr('href');
+    const q = queryPath(href.replace(/&amp;/g, '&'), pageUrl, hosts);
+    const t = q && resolveQuery(q.from);
+    if (t) $(el).attr('href', t + new URL(href, pageUrl).hash);
   });
   $('[data-nonce], [data-wp-nonce]').removeAttr('data-nonce').removeAttr('data-wp-nonce');
   const seo = $(SEO_SEL).toArray().map((el) => $.html(el)).join('\n');
@@ -313,6 +360,12 @@ const kindOf = (cls) => /\bsingle-post\b/.test(cls) ? 'post' : /\bpage\b/.test(c
   : /\bcategory\b/.test(cls) ? 'category' : /\btag\b/.test(cls) ? 'tag' : /\bauthor\b/.test(cls) ? 'author'
   : /\bdate\b/.test(cls) ? 'date' : /\b(home|blog)\b/.test(cls) ? 'home' : /\barchive\b/.test(cls) ? 'archive' : /\bsingle\b/.test(cls) ? 'single' : 'other';
 
+// per base page: old query string -> new location (Page.astro sends visitors of the old URL there)
+const aliasesByBase = {};
+for (const from of queryTarget.keys()) {
+  const [b, key] = from.split('?'); const t = resolveQuery(from);
+  if (t && t !== b) (aliasesByBase[b] ??= {})[key] = t;
+}
 const index = [];
 for (const [p, c] of pages) {
   const m = meta.get(p);
@@ -331,6 +384,8 @@ for (const [p, c] of pages) {
     parent: m?.parent || undefined,
     menuOrder: m?.menu_order || undefined,
     forms: c.forms.length ? c.forms : undefined,
+    queryOf: queryOld[p], // this page was /base/?query on the old site
+    queryAliases: aliasesByBase[p],
     lang: c.lang,
     bodyClass: c.bodyClass,
     shell: c.shellId ?? undefined,
@@ -358,6 +413,8 @@ const result = {
   pages: pages.size, kinds: count((i) => i.kind), templates: groups.size,
   shells: Object.keys(shells).length, fragments: Object.keys(fragments).length,
   redirects: crawl.redirects.length, failures: crawl.failures.length,
+  queryPages: Object.keys(queryOld).filter((p) => pages.has(p)).length,
+  crawlTruncated: crawl.truncated || 0,
   restItemsNotCrawled: crawl.sample ? 0 : [...meta.keys()].filter((p) => !pages.has(p)).length,
   sample: crawl.sample ? crawl.sample.targets : undefined,
   assets: assets.summary(), pagesWithForms: index.filter((i) => i.forms).length,

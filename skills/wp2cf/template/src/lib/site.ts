@@ -10,7 +10,7 @@ export interface Item {
   permalink: string; kind: string; title: string; id?: number; date?: string; modified?: string;
   author?: string; categories?: string[]; tags?: string[]; excerpt?: string; featuredImage?: string;
   lang?: string; bodyClass?: string; shell?: string; head?: string[]; foot?: string[]; seo?: string;
-  forms?: string[]; body: string; file: string;
+  forms?: string[]; queryOf?: string; queryAliases?: Record<string, string>; body: string; file: string;
 }
 
 export const site = siteJson as { name: string; description: string; origin: string; lang: string; basePath: string };

@@ -61,8 +61,13 @@ verify and compare results.
    Read the JSON summary (it includes `preview`). Stop and tell the user if the site is not WordPress or the
    homepage fails. For a sample run, do steps 3 and 6 (visual check, short report with the preview URL) and stop;
    steps 2, 4, 5, 7 are for `--full`.
-2. **Coverage must be 100%.** `migration/verify.json` → `missingOld` = old URLs that would 404. Usual causes:
-   the crawl limit, pages reachable only via JS or forms, query-string URLs. Fix (enqueue them, or add a redirect),
+2. **Coverage must be 100%.** `migration/verify.json` → `missingOld` = old URLs that would 404 or show the wrong
+   content (old `?query` URLs count too). `crawlTruncated` > 0 = the crawl hit `--max-pages`: rerun higher.
+   `queryLinks` = links like `?query-9-page=2` / `?paged=2` that a static host would answer with the base page.
+   Content query strings (Query Loop `query-N-page`, `paged`, `page_id`, `p`, `cat`, …) are crawled and exported
+   as static pages (`/blogs/?query-9-page=2` → `/blogs/query-9-page/2/`, links rewritten, the old URL redirects
+   via a small script on the base page); `migration/crawl.json` → `queries`, `aliases`. Usual remaining causes:
+   pages reachable only via JS (load-more / infinite scroll via admin-ajax) or forms. Fix (enqueue them, or add a redirect),
    rebuild with `npx astro build`, rerun `node $SKILL/scripts/verify.mjs --out <ws>`. For each `brokenInternal`
    target, check the old site (`curl -sI <origin><path>`): links that were already broken there are fine — list
    them in the report.

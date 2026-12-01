@@ -2,7 +2,7 @@
 // Step 1 — survey a public WordPress site. Usage: survey.mjs <url> --out <workspace>
 // Writes migration/survey.json: REST availability, counts, post types, permalinks, theme/plugins, sitemaps, risks.
 import * as cheerio from 'cheerio';
-import { args, get, getJSON, getText, log, writeJSON, workspace, siteHosts, sitePath } from '../lib/util.mjs';
+import { args, get, getJSON, getText, log, writeJSON, workspace, siteHosts, sitePath, queryPath } from '../lib/util.mjs';
 
 const a = args();
 const input = a._[0];
@@ -55,6 +55,8 @@ const robots = await getText(`${origin}/robots.txt`);
 const smRoots = [...robots.text.matchAll(/^sitemap:\s*(\S+)/gim)].map((m) => m[1]);
 smRoots.push(`${origin}/wp-sitemap.xml`, `${origin}/sitemap_index.xml`, `${origin}/sitemap.xml`);
 const seenSm = new Set();
+const sitemapFiles = new Set();
+const sitemapQueries = new Set(); // plain-permalink sites list /?page_id=5 etc.
 let sitemapSource = null;
 async function walk(u, depth = 0) {
   if (seenSm.has(u) || depth > 3) return;
@@ -62,11 +64,13 @@ async function walk(u, depth = 0) {
   const r = await getText(u);
   if (!r.ok || !/<(urlset|sitemapindex)/.test(r.text)) return;
   sitemapSource ??= u;
+  sitemapFiles.add(u);
   const locs = [...r.text.matchAll(/<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]]+?)\s*(?:\]\]>)?\s*<\/loc>/g)].map((m) => m[1].replace(/&amp;/g, '&'));
   if (/<sitemapindex/.test(r.text)) for (const l of locs) await walk(l, depth + 1);
-  else for (const l of locs) { const p = sitePath(l, origin, hosts); if (p) sitemapUrls.add(p); }
+  else for (const l of locs) { const q = queryPath(l, origin, hosts); if (q) sitemapQueries.add(q.from); else { const p = sitePath(l, origin, hosts); if (p) sitemapUrls.add(p); } }
 }
-for (const s of smRoots) { if (sitemapUrls.size) break; await walk(s); }
+// every root: robots.txt may list only one sub-sitemap (e.g. pages) while wp-sitemap.xml / Yoast's index has the rest
+for (const s of smRoots) await walk(s);
 
 // Theme + plugin fingerprints
 const html = home.text;
@@ -106,8 +110,9 @@ const survey = {
   frontPage: frontPageId ? { type: 'page', id: Number(frontPageId) } : { type: 'posts' },
   samplePost, permalinkHint: samplePost ? new URL(samplePost).pathname : null,
   theme, plugins,
-  sitemap: { source: sitemapSource, count: sitemapUrls.size },
+  sitemap: { source: sitemapSource, sources: [...sitemapFiles], count: sitemapUrls.size },
   sitemapPaths: [...sitemapUrls].sort(),
+  sitemapQueries: [...sitemapQueries].sort(),
   risks,
 };
 writeJSON(ws.survey, survey);

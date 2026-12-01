@@ -13,3 +13,20 @@ grep -q '/old-hello/ /hello-world/ 301' dist/_redirects
 test -f dist/404.html
 npx wrangler deploy --env="" --dry-run > /dev/null
 echo "fixture OK ($WS)"
+
+# Crawled site: mock WordPress (tests/mock-wp.mjs) → export → build → verify. Query Loop pagination must be
+# exported as pages, old ?query URLs must redirect, and verify must pass with 100% coverage.
+WS2="$(mktemp -d)"
+node "$ROOT/tests/mock-wp.mjs" --export "$WS2" > /dev/null
+node "$ROOT/skills/wp2cf/scripts/scaffold.mjs" --out "$WS2" > /dev/null
+cp -r "$WS/node_modules" "$WS2/" && cd "$WS2" && npx astro build > /dev/null
+node "$ROOT/skills/wp2cf/scripts/verify.mjs" --out "$WS2" > /dev/null || { cat "$WS2/migration/verify.json"; exit 1; }
+node -e "const v=require('$WS2/migration/verify.json'); if (v.coverage!==100||v.queryLinks||v.oldUrls<10) { console.error(v); process.exit(1) }"
+grep -q 'post-5' dist/blogs/query-9-page/3/index.html                       # last listing page exported
+grep -q '"query-9-page=2":"/blogs/query-9-page/2/"' dist/blogs/index.html  # old ?query URL redirects
+grep -q '"p=12":"/hello-world/"' dist/index.html
+! grep -q 'query-9-page' dist/sitemap.xml                                  # listing pages stay out of the sitemap
+# verify must fail when a query page is missing (the 0.2.0 blind spot)
+rm -r dist/blogs/query-9-page/3
+! node "$ROOT/skills/wp2cf/scripts/verify.mjs" --out "$WS2" > /dev/null
+echo "crawled fixture OK ($WS2)"
