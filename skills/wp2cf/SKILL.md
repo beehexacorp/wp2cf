@@ -10,6 +10,8 @@ metadata:
 
 # wp2cf — WordPress → Astro → Cloudflare Workers
 
+`wp2cf` stands for WP (WordPress) to CF (Cloudflare).
+
 Goal: the old site served statically from Cloudflare, **looking the same and keeping every URL**, with no
 WordPress left. Input is only the public URL (no admin login, no SSH, no database dump). Everything up to a
 preview deploy is automatic; going live (custom domain / DNS) always waits for the site owner's explicit OK.

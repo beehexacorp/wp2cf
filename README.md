@@ -1,5 +1,7 @@
 # wp2cf — WordPress → Cloudflare, by your AI agent
 
+`wp2cf` stands for WP (WordPress) to CF (Cloudflare).
+
 An [Agent Skill](https://agentskills.io) that moves a WordPress website to a **static Astro site on Cloudflare
 Workers**. It keeps every URL and the same look, and checks both before anything goes live.
 
