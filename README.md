@@ -129,6 +129,13 @@ Only migrate sites you own or are authorised to migrate. The crawler identifies 
 
 Contributions are welcome. Open an issue with the URL of a public WordPress site that does not migrate well.
 
+## Read more on beehexa.com
+
+- [We Moved a 216-Page WordPress Site to Static: Full Results](https://www.beehexa.com/blog/wordpress-to-static-benchmark/), the benchmark behind the numbers
+- [Convert WordPress to a Static Site: 4 Methods Compared](https://www.beehexa.com/blog/wordpress-to-static-site/)
+- [How to Migrate a WordPress Site to a New Host, or to a Static Site](https://www.beehexa.com/blog/migrate-wordpress-site/)
+- [About this edition and the other wp2cf editions](https://www.beehexa.com/resources/open-source/wp2cf-skill/)
+
 ## License
 
 MIT © Beehexa Corp
