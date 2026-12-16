@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { relativize, siteHosts, sitePath, queryPath, slugify, frontmatter, hash } from '../skills/wp2cf/lib/util.mjs';
+import { relativize, siteHosts, sitePath, queryPath, slugify, frontmatter, hash, basePathOf } from '../skills/wp2cf/lib/util.mjs';
 
 const H = siteHosts('https://example.com');
 
@@ -49,4 +49,13 @@ test('queryPath maps content queries to static paths, ignores tracking params', 
   assert.equal(q('/a/'), null);
   assert.equal(q('https://other.com/?p=1'), null);
   assert.equal(q('/?p=<script>'), null);         // unsafe values never become paths
+});
+
+test('basePathOf preserves subdirectory without trailing slash', () => {
+  assert.equal(basePathOf('https://example.com/'), '/');
+  assert.equal(basePathOf('https://example.com'), '/');
+  assert.equal(basePathOf('https://example.com/blog/'), '/blog/');
+  assert.equal(basePathOf('https://example.com/blog'), '/blog/');
+  assert.equal(basePathOf('example.com/blog'), '/blog/');
+  assert.equal(basePathOf('https://example.com/blog/index.php'), '/blog/');
 });

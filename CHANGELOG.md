@@ -28,6 +28,10 @@
   such pairs are reported as `blocked: …`, left out of the average and counted in the summary. (#33)
 - Fix: lazy-loaded images (Smush, lazysizes) were often still blank in the screenshots, inflating diffs at
   random; compare now waits until every `img` is complete (bounded at 8 s) after the scroll pass. (#13)
+- Fix: a subdirectory URL without a trailing slash (`https://example.com/blog`) was treated as the site root, so
+  `basePath` was `/` and the export was not limited to `/blog/`. `survey.mjs` now records the final (redirected)
+  homepage URL as `home`, and `export.mjs` derives `basePath` from it via the new `basePathOf()` in `lib/util.mjs`
+  (strips only a file-like last segment, always ends with `/`). Re-run `survey.mjs` on old workspaces. (#29, #32)
 
 ## 0.3.0 — 2026-12-01
 - Fix: full runs missed pages behind query strings. Every link with `?` was skipped, so Query Loop pagination

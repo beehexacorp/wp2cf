@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as cheerio from 'cheerio';
-import { args, get, getJSON, log, readJSON, writeJSON, writeFile, workspace, sitePath, queryPath, relativize, frontmatter, hash, pool } from '../lib/util.mjs';
+import { args, basePathOf, get, getJSON, log, readJSON, writeJSON, writeFile, workspace, sitePath, queryPath, relativize, frontmatter, hash, pool } from '../lib/util.mjs';
 import { Assets, MAX_FILE } from '../lib/assets.mjs';
 
 const a = args();
@@ -21,7 +21,7 @@ const CONC = Number(a.concurrency || 6);
 const SAMPLE = !!a.sample;
 const { origin } = survey;
 const hosts = new Set(survey.hosts);
-const basePath = (new URL(survey.input.startsWith('http') ? survey.input : `https://${survey.input}`).pathname.replace(/[^/]*$/, '')) || '/';
+const basePath = basePathOf(survey.home || survey.input);
 const assets = new Assets({ origin, hosts, publicDir: ws.public, concurrency: 8, basePath });
 
 // ---------- 1. REST metadata ----------

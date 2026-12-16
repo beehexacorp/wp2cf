@@ -167,6 +167,13 @@ export function hash(s) {
   return h.toString(36);
 }
 
+/** Base path for a site or subdirectory URL (e.g. https://example.com/blog -> /blog/). */
+export function basePathOf(input) {
+  const { pathname } = new URL(input.startsWith('http') ? input : `https://${input}`);
+  const clean = pathname.replace(/\/[^/]*\.[^/]+$/, '/');
+  return (clean.endsWith('/') ? clean : `${clean}/`) || '/';
+}
+
 /** Workspace layout for one migration. */
 export function workspace(dir) {
   return {
