@@ -4,7 +4,7 @@ description: Migrate a public WordPress website to a static Astro site hosted on
 license: MIT
 compatibility: Needs Node.js 22.12+, npm, bash and curl. Visual compare installs Playwright + Chromium on first use. Deploying needs a Cloudflare account.
 metadata:
-  version: "0.2.0"
+  version: "0.4.0"
   repository: https://github.com/beehexacorp/wp2cf
 ---
 
@@ -36,7 +36,8 @@ author, the original SEO `<head>` tags, ids of its theme shell and CSS/JS fragme
   and listed.
 - Astro (`src/lib/Page.astro`, `src/pages/[...path].astro`) renders shell + fragments + body, plus `sitemap.xml`,
   `feed.xml` and a 404 page. `public/_redirects` = redirects seen while crawling + `/feed/`, `/wp-sitemap.xml`,
-  `/wp-admin`.
+  `/wp-admin`. `scaffold.mjs` regenerates `public/_redirects` and `public/_headers` on every run, so put manual
+  lines in `public/_redirects.local` / `public/_headers.local` — they are merged in and kept across re-runs.
 - Bodies stay HTML (not Markdown) on purpose: the original theme CSS styles them, so the site looks the same with
   no manual theming. The content is still plain files: edit `content/pages/*.html`, rebuild.
 
@@ -60,8 +61,9 @@ verify and compare results.
    Full runs: sites with > 5000 URLs need `--max-pages 20000`; be gentle with small hosts: `--concurrency 2`.
    After template fixes, rerun the export without crawling: `node $SKILL/scripts/export.mjs --out <ws> --no-crawl`
    (reuses `migration/raw/`; keeps sample/full mode).
-   Read the JSON summary (it includes `preview`). Stop and tell the user if the site is not WordPress or the
-   homepage fails. For a sample run, do steps 3 and 6 (visual check, short report with the preview URL) and stop;
+   Read the JSON summary (it includes `preview` and `isWordPress`). `survey.mjs` now stops the run with a clear
+   message when the site is not WordPress (no REST API and no `wp-content`/`wp-includes`); pass `--allow-non-wp`
+   to override only if you are sure. For a sample run, do steps 3 and 6 (visual check, short report with the preview URL) and stop;
    steps 2, 4, 5, 7 are for `--full`.
 2. **Coverage must be 100%.** `migration/verify.json` → `missingOld` = old URLs that would 404 or show the wrong
    content (old `?query` URLs count too). `crawlTruncated` > 0 = the crawl hit `--max-pages`: rerun higher.
@@ -110,7 +112,9 @@ verify and compare results.
    old site, the preview URL, the go-live checklist below. Show the user the preview URL and a short summary.
 7. **Go live — only after the owner explicitly says so** (it changes the live site):
    - the domain's zone must be in the Cloudflare account; add `{ "pattern": "<domain>", "custom_domain": true }`
-     (and `www.<domain>`) to `routes` in `wrangler.jsonc`, then `bash $SKILL/scripts/deploy.sh <ws> production`;
+     (and `www.<domain>`) to `routes` in `wrangler.jsonc`, then `bash $SKILL/scripts/deploy.sh <ws> production`.
+     `deploy.sh` re-runs `scaffold.mjs`, which keeps your `routes` (it parses the JSONC and **stops** if the file
+     is malformed rather than dropping them); manual redirects/headers belong in `_redirects.local`/`_headers.local`;
    - before: lower the DNS TTL; keep the old hosting running ≥ 7 days for rollback;
    - after: `curl -sI` a sample of old URLs, submit `/sitemap.xml` in Google Search Console, re-test forms.
    - Optional: put the workspace in a git repo with a CI deploy on push (wrangler-action).

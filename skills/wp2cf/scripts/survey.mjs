@@ -116,5 +116,10 @@ const survey = {
   risks,
 };
 writeJSON(ws.survey, survey);
+if (!survey.isWordPress && !a['allow-non-wp']) {
+  console.error(`[wp2cf] ${origin} does not look like WordPress: no REST API and no wp-content/wp-includes in the homepage.\n` +
+    `wp2cf only migrates WordPress sites. If you are sure this is WordPress, re-run with --allow-non-wp.`);
+  process.exit(1);
+}
 log(`surveyed ${origin}: REST ${rest ? 'yes' : 'NO'}, ${JSON.stringify(counts)}, sitemap ${sitemapUrls.size} URLs, theme ${theme.join(',')}`);
 console.log(JSON.stringify({ ...survey, sitemapPaths: `(${sitemapUrls.size} paths)` }, null, 2));

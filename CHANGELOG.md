@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.0 — 2026-12-16
+- Fix: a site that is not WordPress no longer runs the whole pipeline. `survey.mjs` computed `isWordPress` but
+  nothing read it, so a plain static site was surveyed, exported, built and (with credentials) deployed as a
+  preview, exiting 0. Survey now stops with a clear message when there is no REST API and no `wp-content`/
+  `wp-includes`; pass `--allow-non-wp` to override. `run.sh`'s summary JSON now includes `isWordPress`. (#28)
+- Fix: deploying no longer discards the owner's manual redirects, headers and go-live routes. `deploy.sh` re-runs
+  `scaffold.mjs`, which regenerated `public/_redirects`/`public/_headers` from scratch and reset `wrangler.jsonc`
+  `routes` to `[]` whenever the file had an inline comment or trailing comma (the old parser stripped only
+  full-line `//` comments and swallowed the error). Manual redirects/headers now live in
+  `public/_redirects.local` / `public/_headers.local` and are merged in on every run; `wrangler.jsonc` is parsed
+  as real JSONC (string-aware comment stripping + trailing commas) and scaffold **stops** instead of dropping
+  `routes` when it cannot be parsed. (#23)
+- SKILL.md version aligned with the package version (was `0.2.0`).
+
 ## 0.3.0 — 2026-12-01
 - Fix: full runs missed pages behind query strings. Every link with `?` was skipped, so Query Loop pagination
   (`/blogs/?query-9-page=2`) was never exported and the static site showed page 1 for every page (variux.com:
