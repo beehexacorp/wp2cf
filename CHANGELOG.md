@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+- Fix: documented minimum Node (22.12) was below what the pinned Astro 7.4.12 requires (>=22.23.4), so `run.sh`
+  crawled and exported, then died at `astro build`. README, SKILL.md and both `engines` fields now say 22.23.4,
+  and `run.sh` checks the running Node against the template's `engines` before the survey starts.
+
 ## 0.4.0 — 2026-12-16
 - Fix: asset URLs were cut at a U+202F narrow no-break space (and other Unicode spaces) because the collector and
   verify used `\s`, which matches them. macOS screenshot uploads ("… at 5.30.58<U+202F>PM.png") were never
