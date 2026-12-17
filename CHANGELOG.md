@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- Fix: one theme shell per page when header/footer carried page-specific noise (outerboxdesign.com: 3 pages → 3 shells).
+  `normalize()` now drops WP Rocket `data-rocket-location-hash`, folds Gravity Forms `gf_browser_*` to one value, turns a
+  `<form action>` equal to the page's own path (or `""`) into a placeholder that `Page.astro` fills with the current
+  permalink, and undoes WP Rocket LazyLoad (`data-lazy-src` + `<noscript>` twin → plain `<img>`) before hashing.
+  Also normalized for the shell: Bricks random `brxe-xxxxxx` ids, `aria-current` classes, per-page `<noscript>` blocks that
+  only hold stylesheet links, whitespace left by removed nodes, and a menu link to the page itself whose text equals the
+  page title. Search forms keep their `action`.
 - Feature: survey reports third-party embeds that have no `<form>` in the raw HTML (HubSpot `hbspt.forms.create`,
   Typeform, Jotform, Marketo, Pardot, Calendly, Mailchimp, …). Detection is generic: every off-origin `<script src>`,
   `<iframe src>` and `<form action>` is a candidate; `scripts/providers.json` only names known providers and lists

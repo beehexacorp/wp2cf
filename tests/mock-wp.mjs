@@ -52,13 +52,31 @@ function route(u) {
   return [404, 'text/html', page('Not found', '<h1>404</h1>', 'error404')];
 }
 
+/** Page-specific noise in otherwise identical theme chrome (outerboxdesign.com): a Gravity Forms form posting to the
+ *  page itself + a UA-dependent browser class, WP Rocket location hashes on some pages, WP Rocket LazyLoad on some. */
+function withNoise(html, pathname, search = '') {
+  const k = pathname.length % 3; // varies per page
+  const form = `<div class="gform_wrapper gf_browser_${k ? 'chrome' : 'unknown'}"><form method="post" action="${pathname}${search}" id="gform_1"><input type="text" name="x"></form></div>`;
+  const hash = k === 1 ? ' data-rocket-location-hash="abc123"' : '';
+  const logo = k === 2
+    ? `<img src="data:image/svg+xml,%3Csvg%20xmlns=&#039;http://www.w3.org/2000/svg&#039;%3E%3C/svg%3E" data-lazy-src="/logo.png" alt="logo"><noscript><img src="/logo.png" alt="logo"></noscript>`
+    : `<img src="/logo.png" alt="logo">`;
+  html = html.replace('<a href="/">Home</a></li>', '<a href="/">Start</a></li>').replace('<a href="/blogs/">Blog</a></li>', '<a href="/blogs/">Journal</a></li>').replace('<a href="/about/">About</a></li>', '<a href="/about/">Company</a></li>'); // nav labels ≠ page titles
+  const sform = '<form role="search" method="get" action="/"><input name="s"></form>'; // action "/" is the endpoint, even on the home page
+  const brx = `<a id="brxe-${(pathname.length * 2654435761 >>> 0).toString(16).slice(0, 6).padStart(6, '0')}" class="brxe-text-link" href="/x/">X</a>`; // Bricks: random id per page
+  const css = `<noscript><link rel="stylesheet" href="/a${k}.css"><link rel="stylesheet" href="/b.css"></noscript>`; // per-page CSS fallback list
+  html = html.replace('</footer>', `${css}</footer>`);
+  return html.replace('<header class="site-header">', `<header class="site-header"${hash}>${logo}${form}${sform}${brx}`)
+    .replace('<footer class="site-footer">', `<footer class="site-footer"${hash}>`);
+}
+
 export function startMockWp() {
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, `http://${req.headers.host}`);
     const [status, type, body] = route(u);
     if (status === 301) { res.writeHead(301, { location: type }); res.end(); return; }
     res.writeHead(status, { 'content-type': `${type}; charset=utf-8` });
-    res.end(body);
+    res.end(status === 200 && type === 'text/html' ? withNoise(body, u.pathname, u.search) : body);
   });
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ origin: `http://127.0.0.1:${server.address().port}`, close: () => server.close() })));
 }
