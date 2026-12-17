@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- Fix: shell extraction `normalize()` rewrote `post-<n>`, `term-<n>`, `postid-<n>`, `page-id-<n>` etc. to `…-0` anywhere in
+  header/footer HTML, corrupting hrefs and image URLs (`/tag/post-2024/` -> `/tag/post-0/`). The zeroing now applies
+  only inside `class="…"` values. WordPress class handling is now token-based (`normClass`): page-id tokens
+  (`postid-`, `page-id-`, `parent-pageid-`, `post-`, `term-`, `category-`, `tag-`, `author-`, `attachmentid-`) are zeroed in the
+  shell; when comparing pages, item ids (`menu-item-`, `page-item-`, `cat-item-`, `wp-image-`…) and page-state classes
+  (`logged-in`, `hentry`, `status-*`, `paged-*`…) are also ignored. `current-menu-*`/`current_page_*`/`current-cat*`
+  state classes are dropped only from class values, no longer from text or URLs.
 - Fix: documented minimum Node (22.12) was below what the pinned Astro 7.4.12 requires (>=22.23.4), so `run.sh`
   crawled and exported, then died at `astro build`. README, SKILL.md and both `engines` fields now say 22.23.4,
   and `run.sh` checks the running Node against the template's `engines` before the survey starts.
