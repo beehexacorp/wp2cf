@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Fix: export kept only `lang` and the body `class`, so `<html dir="rtl">`, `<html class="no-js">` and `<body data-*>`
+  were lost (RTL sites changed layout). Every `<html>` and `<body>` attribute is now stored in the page frontmatter
+  (`htmlAttrs`, `bodyAttrs`) and spread in `Page.astro`. Test: `tests/attrs.test.mjs`.
 - Feature: survey detects plugins beyond the homepage. It now samples a recent post, up to 3 keyword pages
   (contact/quiz/shop/cart…) and one URL per custom post type, and runs asset, `<form>`, comment-form and
   `admin-ajax.php` / custom `/wp-json/` route detection on every sampled page. `has()` reads one signal list built from

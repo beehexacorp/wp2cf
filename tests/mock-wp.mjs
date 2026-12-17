@@ -12,9 +12,9 @@ import path from 'node:path';
 const POSTS = [1, 2, 3, 4, 5]; // 2 per listing page → /blogs/ has 3 pages
 const PER = 2;
 
-const page = (title, body, cls = 'page') => `<!doctype html><html lang="en"><head><title>${title} – Mock</title>
+const page = (title, body, cls = 'page') => `<!doctype html><html lang="en" dir="rtl" class="no-js"><head><title>${title} – Mock</title>
 <link rel="stylesheet" href="/wp-content/themes/mock/style.css"></head>
-<body class="${cls}"><header class="site-header"><nav><ul><li class="menu-item"><a href="/">Home</a></li>
+<body class="${cls}" data-theme="dark"><header class="site-header"><nav><ul><li class="menu-item"><a href="/">Home</a></li>
 <li class="menu-item"><a href="/blogs/">Blog</a></li><li class="menu-item"><a href="/about/">About</a></li></ul></nav></header>
 <main id="main" class="site-main">${body}</main><footer class="site-footer"><p>© Mock</p></footer></body></html>`;
 
