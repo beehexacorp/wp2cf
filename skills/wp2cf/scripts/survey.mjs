@@ -111,6 +111,15 @@ const $$ = pages.map((p) => ({ ...p, $: cheerio.load(p.text) }));
 // Hidden dynamic endpoints: admin-ajax / custom REST routes referenced in scripts (not <link rel>)
 const scriptText = (d) => d.$('script').map((_, el) => (d.$(el).attr('src') || '') + ' ' + d.$(el).html()).get().join('\n');
 const ajaxPages = $$.filter((d) => /admin-ajax\.php/.test(scriptText(d))).map((d) => d.url);
+// who references it: handle of the localized-vars script (<id>-js-extra) or script src, plus any action names near it
+const ajaxSources = new Set(), ajaxActions = new Set();
+for (const d of $$) d.$('script').each((_, el) => {
+  const src = d.$(el).attr('src') || '', body = d.$(el).html() || '', id = d.$(el).attr('id') || '';
+  if (!/admin-ajax\.php/.test(src + body)) return;
+  const plug = (src + body).match(/\/wp-content\/(?:plugins|themes)\/([^/'"?\\]+)\//)?.[1];
+  ajaxSources.add(plug || id.replace(/-js(-extra|-before|-after)?$/, '') || 'inline');
+  for (const m of body.matchAll(/["']?action["']?\s*[:=]\s*["']([\w-]+)["']|[?&]action=([\w-]+)/g)) ajaxActions.add(m[1] || m[2]);
+});
 const restPostRoutes = [...new Set($$.flatMap((d) => [...scriptText(d).matchAll(/\/wp-json\/((?!wp\/v2|oembed)[\w.-]+\/v\d+[^"'\s\\)]*)/g)].map((m) => m[1].split('/').slice(0, 2).join('/'))))];
 
 const risks = [];
@@ -134,7 +143,7 @@ if ($$.some((d) => d.$('#respond, form#commentform, form[action*="wp-comments-po
 if (has('wpml', 'polylang', 'translatepress')) risk('Multilingual plugin detected → verify language URL prefixes and hreflang.');
 if (has('elementor')) risk('Elementor: per-page CSS + frontend JS are carried over; check sliders/popups/animations visually.');
 if (has('revslider', 'layerslider')) risk('Slider plugin: JS-driven, check visually.');
-if (ajaxPages.length) risk(`admin-ajax.php referenced in scripts on ${ajaxPages.length} sampled page(s) → AJAX calls will fail statically; check which features use it.`);
+if (ajaxPages.length) risk(`admin-ajax.php referenced in scripts on ${ajaxPages.length} sampled page(s) (from: ${[...ajaxSources].join(', ') || 'unknown'}${ajaxActions.size ? `; actions: ${[...ajaxActions].join(', ')}` : ''}) → AJAX calls will fail statically; most are unused boilerplate (ajaxurl vars), but check any feature on that list (forms, search, load-more, carts).`);
 if (restPostRoutes.length) risk(`Custom REST routes referenced in scripts (${restPostRoutes.join(', ')}) → dynamic calls will fail statically.`);
 if (typeof counts.comments === 'number' && counts.comments > 0) risks.push(`${counts.comments} public comments: kept as static HTML; new comments disabled.`);
 if (typeof counts.media === 'number' && counts.media > 15000) risks.push('Very large media library: Workers static assets max ~20k files per version — may need R2 for uploads.');
@@ -154,7 +163,7 @@ const survey = {
   theme, plugins,
   pluginSignals: { assets: plugins, namespaces, postTypes: typeSlugs, sitemapFiles: sitemapNames },
   sampledPages: pages.map((p) => ({ url: p.url, why: p.why })),
-  dynamicEndpoints: { adminAjaxPages: ajaxPages, restRoutes: restPostRoutes },
+  dynamicEndpoints: { adminAjaxPages: ajaxPages, adminAjaxSources: [...ajaxSources], adminAjaxActions: [...ajaxActions], restRoutes: restPostRoutes },
   sitemap: { source: sitemapSource, sources: [...sitemapFiles], count: sitemapUrls.size },
   sitemapPaths: [...sitemapUrls].sort(),
   sitemapQueries: [...sitemapQueries].sort(),
