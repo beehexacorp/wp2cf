@@ -186,3 +186,16 @@ export function workspace(dir) {
     public: path.join(dir, 'public'),
   };
 }
+
+// File references in CSS: url(...) and @import. Skips data: URIs (including any url(#id)
+// nested inside inline SVG) and fragment-only refs (#id / %23id), which are never files.
+export function cssRefs(css) {
+  const out = [];
+  const stripped = css.replace(/url\(\s*(['"]?)data:[\s\S]*?\1\s*\)/gi, 'url()');
+  for (const m of stripped.matchAll(/url\(\s*(['"]?)([^'")]+)\1\s*\)|@import\s+(['"])([^'"]+)\3/gi)) {
+    const u = (m[2] || m[4] || '').trim();
+    if (!u || /^data:/i.test(u) || u.startsWith('#') || /^%23/i.test(u)) continue;
+    out.push(u);
+  }
+  return out;
+}
