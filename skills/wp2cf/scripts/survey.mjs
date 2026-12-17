@@ -98,7 +98,7 @@ if (typeof counts.comments === 'number' && counts.comments > 0) risks.push(`${co
 if (typeof counts.media === 'number' && counts.media > 15000) risks.push('Very large media library: Workers static assets max ~20k files per version — may need R2 for uploads.');
 
 const survey = {
-  input, origin, hosts: [...hosts], surveyedAt: new Date().toISOString(),
+  input, home: home.url, origin, hosts: [...hosts], surveyedAt: new Date().toISOString(),
   name: restRoot?.name || $('meta[property="og:site_name"]').attr('content') || $('title').text().trim(),
   description: restRoot?.description || '',
   lang: $('html').attr('lang') || 'en',

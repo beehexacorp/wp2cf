@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { get, log, relativize, sitePath, pool, cssRefs } from './util.mjs';
 
-const ASSET_EXT = /\.(jpe?g|png|gif|webp|avif|svg|ico|bmp|tiff?|css|js|mjs|json|map|woff2?|ttf|otf|eot|mp4|webm|ogg|mp3|wav|m4a|pdf|docx?|xlsx?|pptx?|zip|rar|7z|csv|txt|xml|gz)$/i;
+const ASSET_EXT = /\.(jpe?g|png|gif|webp|avif|svg|ico|bmp|tiff?|css|js|mjs|json|map|woff2?|ttf|otf|eot|mp4|m4v|mov|webm|ogg|ogv|mp3|wav|m4a|flac|pdf|docx?|xlsx?|pptx?|zip|rar|7z|csv|txt|xml|gz|webmanifest|lottie|vtt|glb|gltf)$/i;
 export const MAX_FILE = 25 * 1024 * 1024; // Workers static assets per-file limit
 
 export class Assets {
@@ -22,8 +22,11 @@ export class Assets {
   /** Scan an HTML/CSS/JSON string for same-site asset URLs and queue them. */
   collect(str, base = this.origin) {
     if (!str) return;
-    const s = str.replace(/\\\//g, '/');
-    const re = /(?:https?:)?\/\/[^\s"'()<>,]+|(?<=["'(\s,=])\/(?!\/)[^\s"'()<>,]+/g;
+    // Drop HTML comments first: a commented-out <script src>/<link> must not be queued as a (missing) asset.
+    const s = str.replace(/<!--[\s\S]*?-->/g, '').replace(/\\\//g, '/');
+    // Terminate URLs on ASCII whitespace only — \s also matches U+202F/U+00A0, which cut valid upload filenames
+    // (e.g. macOS screenshots "… at 5.30.58<U+202F>PM.png").
+    const re = /(?:https?:)?\/\/[^ \t\n\r\f\v"'()<>,]+|(?<=["'( \t\n\r\f\v,=])\/(?!\/)[^ \t\n\r\f\v"'()<>,]+/g;
     for (const m of s.matchAll(re)) {
       let u = m[0].replace(/&amp;/g, '&').replace(/[.;]+$/, '');
       const p = sitePath(u, base, this.hosts);

@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.4.0 — 2026-12-16
+- Fix: asset URLs were cut at a U+202F narrow no-break space (and other Unicode spaces) because the collector and
+  verify used `\s`, which matches them. macOS screenshot uploads ("… at 5.30.58<U+202F>PM.png") were never
+  downloaded and showed as a broken favicon/icon on every page. Both now terminate URLs on ASCII whitespace only.
+  Broken-link reports also de-duplicate the page list (one entry per page, not per occurrence). (#21)
+- Fix: root files are migrated. `export.mjs` now copies `/robots.txt` (keeping the crawl rules, repointing any
+  `Sitemap:` line at the new `/sitemap.xml`), `/favicon.ico`, `/ads.txt`, `/app-ads.txt` and
+  `/.well-known/security.txt` when the old site serves them, into `public/`, and lists them in `export.json`
+  (`rootFiles`). Previously `robots.txt` was only read for its `Sitemap:` lines, so the owner's `Disallow` rules
+  and the favicon 404'd after go-live. (#22)
+- Fix: `ASSET_EXT` now includes `.webmanifest`, `.lottie`, `.mov`, `.m4v`, `.ogv`, `.flac`, `.vtt`, `.glb`,
+  `.gltf`, so these are downloaded instead of 404ing. (#35)
+- Fix: HTML comments are stripped before scanning for assets and links, so a commented-out `<script src>` /
+  `<link>` is no longer downloaded as a (missing) asset or reported as a broken link on every page. (#45)
+- Fix: compare diffed only the top 5000 px and ignored height differences, so a page whose break sat below the
+  fold (silkcommerce.com: HubSpot forms under the footer, pages 500–670 px taller) scored 0%. The whole page is
+  now captured and diffed in chunks (the composite PNG still shows the top 5000 px), and a `heightMismatch` (px)
+  is flagged on every pair whose heights differ by more than max(50 px, 1%); `run.sh`'s summary prints
+  `heightMismatches` and the per-page Δ. (#48)
+- Fix: compare never triggered "delay JS until interaction" plugins (WP Rocket Delay JS, Perfmatters, …), so both
+  sides were screenshotted before any JS ran and sliders/heroes were never actually compared. `shot()` now fires
+  mouse-move, wheel, touchstart and keydown, then waits for network idle. (#43)
+- Fix: a Cloudflare bot-challenge page (or any HTTP ≥ 400) on either side was screenshotted and diffed as if it
+  were the real page, producing 33–79% phantom diffs. The `goto` response is now checked (status,
+  `cf-mitigated: challenge` header, challenge title/markup via the new `challengePage()` in `lib/util.mjs`);
+  such pairs are reported as `blocked: …`, left out of the average and counted in the summary. (#33)
+- Fix: lazy-loaded images (Smush, lazysizes) were often still blank in the screenshots, inflating diffs at
+  random; compare now waits until every `img` is complete (bounded at 8 s) after the scroll pass. (#13)
+- Fix: a subdirectory URL without a trailing slash (`https://example.com/blog`) was treated as the site root, so
+  `basePath` was `/` and the export was not limited to `/blog/`. `survey.mjs` now records the final (redirected)
+  homepage URL as `home`, and `export.mjs` derives `basePath` from it via the new `basePathOf()` in `lib/util.mjs`
+  (strips only a file-like last segment, always ends with `/`). Re-run `survey.mjs` on old workspaces. (#29, #32)
+
 ## 0.3.0 — 2026-12-01
 - Fix: full runs missed pages behind query strings. Every link with `?` was skipped, so Query Loop pagination
   (`/blogs/?query-9-page=2`) was never exported and the static site showed page 1 for every page (variux.com:

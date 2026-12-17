@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
-import { args, readJSON, writeJSON, workspace, slugify } from '../lib/util.mjs';
+import { args, challengePage, readJSON, writeJSON, workspace, slugify } from '../lib/util.mjs';
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -38,19 +38,36 @@ else {
 }
 
 const VIEWPORTS = [{ name: 'desktop', width: 1366, height: 900 }, { name: 'mobile', width: 390, height: 844 }];
-const MAX_H = 5000;
+const MAX_H = 5000;      // composite PNG shows at most this many px (the diff % covers the whole page)
+const MAX_CAPTURE = 16000; // screenshot/scroll cap for extremely tall pages
 const browser = await chromium.launch();
 
 async function shot(ctx, url) {
   const page = await ctx.newPage();
   try {
-    await page.goto(url, { waitUntil: 'networkidle', timeout: 45000 }).catch(() => page.goto(url, { waitUntil: 'load', timeout: 45000 }));
+    const resp = await page.goto(url, { waitUntil: 'networkidle', timeout: 45000 }).catch(() => page.goto(url, { waitUntil: 'load', timeout: 45000 }));
+    // an error page or a bot-challenge interstitial must not be diffed as if it were the real page
+    const status = resp ? resp.status() : 0;
+    const blocked = (status >= 400 ? `HTTP ${status}` : null)
+      || challengePage({ headers: resp ? resp.headers() : {}, title: await page.title(), html: await page.content() });
+    if (blocked) return { buf: null, status: `blocked: ${blocked}` };
+    // fire the events "delay JS until interaction" plugins (WP Rocket, Perfmatters, …) wait for,
+    // then let the delayed scripts load — otherwise both sides are screenshotted before any JS runs
+    await page.mouse.move(10, 10);
+    await page.mouse.wheel(0, 200);
+    await page.evaluate(() => { document.dispatchEvent(new Event('touchstart', { bubbles: true })); document.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true })); });
+    await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
     // trigger lazy-loaded images, then return to top; freeze animations
-    await page.evaluate(async () => { for (let y = 0; y < Math.min(document.body.scrollHeight, 5000); y += 600) { window.scrollTo(0, y); await new Promise((r) => setTimeout(r, 120)); } window.scrollTo(0, 0); });
+    await page.evaluate(async (cap) => { for (let y = 0; y < Math.min(document.body.scrollHeight, cap); y += 600) { window.scrollTo(0, y); await new Promise((r) => setTimeout(r, 120)); } window.scrollTo(0, 0); }, MAX_CAPTURE);
+    // wait until every image actually finished loading (lazy-load needs it), bounded
+    await page.waitForFunction(() => [...document.images].every((i) => i.complete), { timeout: 8000 }).catch(() => {});
     await page.addStyleTag({ content: '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}' });
     await page.waitForTimeout(600);
     const h = await page.evaluate(() => document.documentElement.scrollHeight);
-    const buf = await page.screenshot({ fullPage: true, clip: { x: 0, y: 0, width: page.viewportSize().width, height: Math.min(h, 5000) } });
+    // capture the WHOLE page (was: top 5000 px only, which hid every break below the fold)
+    const buf = await page.screenshot(h > MAX_CAPTURE
+      ? { fullPage: true, clip: { x: 0, y: 0, width: page.viewportSize().width, height: MAX_CAPTURE } }
+      : { fullPage: true });
     return { buf, height: h, status: 'ok' };
   } catch (e) { return { buf: null, status: e.message.slice(0, 120) }; }
   finally { await page.close(); }
@@ -62,26 +79,34 @@ async function composite(ctx, oldBuf, newBuf, file) {
   const res = await page.evaluate(async ([o, n, maxH]) => {
     const load = (b64) => new Promise((r) => { const i = new Image(); i.onload = () => r(i); i.src = 'data:image/png;base64,' + b64; });
     const [A, B] = await Promise.all([load(o), load(n)]);
-    const w = Math.max(A.width, B.width), h = Math.min(Math.max(A.height, B.height), maxH);
-    const ca = new OffscreenCanvas(w, h), cb = new OffscreenCanvas(w, h);
+    // diff the WHOLE page (a missing/extra region on one side counts against the white canvas);
+    // the composite PNG shows at most the top maxH px so the files stay reviewable
+    const w = Math.max(A.width, B.width), hFull = Math.max(A.height, B.height), hImg = Math.min(hFull, maxH);
+    const ca = new OffscreenCanvas(w, hFull), cb = new OffscreenCanvas(w, hFull);
     const xa = ca.getContext('2d'), xb = cb.getContext('2d');
-    xa.fillStyle = xb.fillStyle = '#fff'; xa.fillRect(0, 0, w, h); xb.fillRect(0, 0, w, h);
+    xa.fillStyle = xb.fillStyle = '#fff'; xa.fillRect(0, 0, w, hFull); xb.fillRect(0, 0, w, hFull);
     xa.drawImage(A, 0, 0); xb.drawImage(B, 0, 0);
-    const da = xa.getImageData(0, 0, w, h).data, db = xb.getImageData(0, 0, w, h).data;
-    const out = new OffscreenCanvas(w * 3 + 20, h); const xo = out.getContext('2d');
-    xo.fillStyle = '#888'; xo.fillRect(0, 0, w * 3 + 20, h);
+    const out = new OffscreenCanvas(w * 3 + 20, hImg); const xo = out.getContext('2d');
+    xo.fillStyle = '#888'; xo.fillRect(0, 0, w * 3 + 20, hImg);
     xo.drawImage(ca, 0, 0); xo.drawImage(cb, w + 10, 0);
-    const diff = xo.createImageData(w, h); let bad = 0;
-    for (let i = 0; i < da.length; i += 4) {
-      const d = Math.abs(da[i] - db[i]) + Math.abs(da[i + 1] - db[i + 1]) + Math.abs(da[i + 2] - db[i + 2]);
-      if (d > 48) { bad++; diff.data[i] = 255; diff.data[i + 1] = 0; diff.data[i + 2] = 0; diff.data[i + 3] = 255; }
-      else { const g = (da[i] + da[i + 1] + da[i + 2]) / 3; diff.data[i] = diff.data[i + 1] = diff.data[i + 2] = 200 + g / 5; diff.data[i + 3] = 255; }
+    let bad = 0; const CHUNK = 2000;
+    for (let y = 0; y < hFull; y += CHUNK) {
+      const ch = Math.min(CHUNK, hFull - y);
+      const da = xa.getImageData(0, y, w, ch).data, db = xb.getImageData(0, y, w, ch).data;
+      const visH = Math.max(0, Math.min(ch, hImg - y)); // rows of this chunk that fit in the composite PNG
+      const diff = visH > 0 ? xo.createImageData(w, visH) : null;
+      for (let i = 0; i < da.length; i += 4) {
+        const d = Math.abs(da[i] - db[i]) + Math.abs(da[i + 1] - db[i + 1]) + Math.abs(da[i + 2] - db[i + 2]);
+        const row = (i / 4 / w) | 0;
+        if (d > 48) { bad++; if (diff && row < visH) { diff.data[i] = 255; diff.data[i + 1] = 0; diff.data[i + 2] = 0; diff.data[i + 3] = 255; } }
+        else if (diff && row < visH) { const g = (da[i] + da[i + 1] + da[i + 2]) / 3; diff.data[i] = diff.data[i + 1] = diff.data[i + 2] = 200 + g / 5; diff.data[i + 3] = 255; }
+      }
+      if (diff) xo.putImageData(diff, w * 2 + 20, y);
     }
-    xo.putImageData(diff, w * 2 + 20, 0);
     const blob = await out.convertToBlob({ type: 'image/png' });
     const bytes = new Uint8Array(await blob.arrayBuffer());
     let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
-    return { pct: +(100 * bad / (w * h)).toFixed(2), png: btoa(s), hA: A.height, hB: B.height };
+    return { pct: +(100 * bad / (w * hFull)).toFixed(2), png: btoa(s), hA: A.height, hB: B.height };
   }, [oldBuf.toString('base64'), newBuf.toString('base64'), MAX_H]);
   fs.writeFileSync(file, Buffer.from(res.png, 'base64'));
   await page.close();
@@ -99,10 +124,13 @@ for (const vp of VIEWPORTS) {
     let r = { path: p, viewport: vp.name, old: o.status, new: n.status };
     if (o.buf && n.buf) {
       const c = await composite(ctx, o.buf, n.buf, file);
+      const delta = Math.abs(o.height - n.height);
       r = { ...r, diffPct: c.pct, heightOld: o.height, heightNew: n.height, image: path.relative(ws.root, file) };
+      // a height difference means content was added or lost, even when the overlapping pixels match
+      if (delta > Math.max(50, Math.round(Math.max(o.height, n.height) * 0.01))) r.heightMismatch = delta;
     }
     report.push(r);
-    console.error(`[compare] ${vp.name} ${p} → ${r.diffPct ?? r.new}%`);
+    console.error(`[compare] ${vp.name} ${p} → ${r.diffPct ?? r.new}%${r.heightMismatch ? ` (height Δ${r.heightMismatch}px)` : ''}`);
   }
   await ctx.close();
 }
@@ -110,4 +138,7 @@ await browser.close();
 report.sort((x, y) => (y.diffPct ?? 999) - (x.diffPct ?? 999));
 writeJSON(path.join(outDir, 'report.json'), report);
 const avg = report.filter((r) => r.diffPct != null).reduce((s, r, _, arr) => s + r.diffPct / arr.length, 0);
-console.log(JSON.stringify({ samples: report.length, avgDiffPct: +avg.toFixed(2), worst: report.slice(0, 6) }, null, 2));
+const blocked = report.filter((r) => /^blocked/.test(String(r.old)) || /^blocked/.test(String(r.new)));
+for (const b of blocked) console.error(`[compare] WARNING ${b.viewport} ${b.path} not compared — old: ${b.old}, new: ${b.new}`);
+const heightMismatches = report.filter((r) => r.heightMismatch).length;
+console.log(JSON.stringify({ samples: report.length, avgDiffPct: +avg.toFixed(2), blocked: blocked.length, heightMismatches, worst: report.slice(0, 6) }, null, 2));

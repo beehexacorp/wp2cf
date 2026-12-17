@@ -62,6 +62,14 @@ export async function getText(url) {
   return { ok: res.ok, status: res.status, url: res.url, text: res.ok ? await res.text() : '' };
 }
 
+/** Why a fetched page is a bot-challenge interstitial (Cloudflare Turnstile & co.), else null. */
+export function challengePage({ headers = {}, title = '', html = '' } = {}) {
+  if (String(headers['cf-mitigated'] || '').toLowerCase() === 'challenge') return 'cf-mitigated=challenge';
+  if (/just a moment|performing security verification|attention required/i.test(title)) return `challenge page "${String(title).slice(0, 60)}"`;
+  if (/challenges\.cloudflare\.com\/turnstile|_cf_chl_opt|cdn-cgi\/challenge-platform/i.test(html)) return 'challenge markup';
+  return null;
+}
+
 /** Run fn over items with a concurrency limit. */
 export async function pool(items, limit, fn) {
   const out = new Array(items.length);
@@ -157,6 +165,13 @@ export function hash(s) {
   let h = 5381;
   for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
   return h.toString(36);
+}
+
+/** Base path for a site or subdirectory URL (e.g. https://example.com/blog -> /blog/). */
+export function basePathOf(input) {
+  const { pathname } = new URL(input.startsWith('http') ? input : `https://${input}`);
+  const clean = pathname.replace(/\/[^/]*\.[^/]+$/, '/');
+  return (clean.endsWith('/') ? clean : `${clean}/`) || '/';
 }
 
 /** Workspace layout for one migration. */

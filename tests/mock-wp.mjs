@@ -31,7 +31,8 @@ function blogs(n) {
 function route(u) {
   const q = u.searchParams;
   switch (u.pathname) {
-    case '/robots.txt': return [200, 'text/plain', `User-agent: *\nSitemap: ${u.origin}/page-sitemap.xml\n`];
+    case '/robots.txt': return [200, 'text/plain', `User-agent: *\nDisallow: /wp-admin/\nDisallow: /?s=\nSitemap: ${u.origin}/page-sitemap.xml\n`];
+    case '/favicon.ico': return [200, 'image/x-icon', 'icodata'];
     case '/page-sitemap.xml': return [200, 'application/xml', `<?xml version="1.0"?><urlset><url><loc>${u.origin}/about/</loc></url></urlset>`];
     case '/wp-sitemap.xml': return [200, 'application/xml', `<?xml version="1.0"?><urlset><url><loc>${u.origin}/orphan/</loc></url><url><loc>${u.origin}/post-1/</loc></url></urlset>`];
     case '/wp-content/themes/mock/style.css': return [200, 'text/css', 'body{font-family:sans-serif}'];

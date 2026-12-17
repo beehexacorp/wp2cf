@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { relativize, siteHosts, sitePath, queryPath, slugify, frontmatter, hash } from '../skills/wp2cf/lib/util.mjs';
+import { relativize, siteHosts, sitePath, queryPath, slugify, frontmatter, hash, basePathOf } from '../skills/wp2cf/lib/util.mjs';
 
 const H = siteHosts('https://example.com');
 
@@ -56,4 +56,13 @@ test('cssRefs ignores data URIs, nested svg url(#id), fragments', () => {
   const css = `a{background:url("data:image/svg+xml,%3Csvg%3E%3Cg clip-path='url(%23clip0_1)' mask='url(#m)'%3E%3C/g%3E%3C/svg%3E")}
 b{background:url(img/a.png)}c{fill:url(#x)}d{fill:url(%23y)}@import "x.css";`;
   assert.deepEqual(cssRefs(css), ['img/a.png', 'x.css']);
+});
+
+test('basePathOf preserves subdirectory without trailing slash', () => {
+  assert.equal(basePathOf('https://example.com/'), '/');
+  assert.equal(basePathOf('https://example.com'), '/');
+  assert.equal(basePathOf('https://example.com/blog/'), '/blog/');
+  assert.equal(basePathOf('https://example.com/blog'), '/blog/');
+  assert.equal(basePathOf('example.com/blog'), '/blog/');
+  assert.equal(basePathOf('https://example.com/blog/index.php'), '/blog/');
 });

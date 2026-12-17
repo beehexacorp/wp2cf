@@ -8,8 +8,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as cheerio from 'cheerio';
-import { args, get, getJSON, log, readJSON, writeJSON, writeFile, workspace, sitePath, queryPath, relativize, frontmatter, hash, pool } from '../lib/util.mjs';
-import { Assets } from '../lib/assets.mjs';
+import { args, basePathOf, get, getJSON, log, readJSON, writeJSON, writeFile, workspace, sitePath, queryPath, relativize, frontmatter, hash, pool } from '../lib/util.mjs';
+import { Assets, MAX_FILE } from '../lib/assets.mjs';
 
 const a = args();
 if (!a.out) { console.error('usage: export.mjs --out <dir>'); process.exit(2); }
@@ -21,7 +21,7 @@ const CONC = Number(a.concurrency || 6);
 const SAMPLE = !!a.sample;
 const { origin } = survey;
 const hosts = new Set(survey.hosts);
-const basePath = (new URL(survey.input.startsWith('http') ? survey.input : `https://${survey.input}`).pathname.replace(/[^/]*$/, '')) || '/';
+const basePath = basePathOf(survey.home || survey.input);
 const assets = new Assets({ origin, hosts, publicDir: ws.public, concurrency: 8, basePath });
 
 // ---------- 1. REST metadata ----------
@@ -408,6 +408,29 @@ writeJSON(path.join(ws.root, 'migration/failures.json'), crawl.failures);
 log(`downloading assets (${assets.queue.size} queued)…`);
 await assets.flush();
 writeJSON(path.join(ws.root, 'migration/assets.json'), { summary: assets.summary(), problems: assets.problems() });
+
+// ---------- 5b. Root files (robots.txt, favicon, ads.txt, …) ----------
+// These live at the site root and are usually not linked from any page, so the asset collector never sees them.
+// Losing robots.txt at go-live drops the owner's crawl rules; /favicon.ico is requested directly by browsers.
+const rootFiles = [];
+async function copyRoot(p, transform) {
+  const dest = path.join(ws.public, p.replace(/^\//, ''));
+  if (fs.existsSync(dest)) { rootFiles.push(p); return; } // keep a file the agent added by hand
+  try {
+    const res = await get(new URL(p, origin).href, { tries: 2 });
+    if (!res.ok) return;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > MAX_FILE) return;
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, transform ? transform(buf.toString('utf8')) : buf);
+    rootFiles.push(p);
+  } catch { /* leave it out if the old site does not serve it */ }
+}
+// robots.txt: keep the crawl rules, repoint any Sitemap: lines at the new single sitemap on the same host.
+await copyRoot('/robots.txt', (txt) =>
+  `${txt.replace(/^sitemap:\s*\S+\s*$/gim, '').replace(/\n{3,}/g, '\n\n').trimEnd()}\nSitemap: ${origin}/sitemap.xml\n`);
+for (const p of ['/favicon.ico', '/ads.txt', '/app-ads.txt', '/.well-known/security.txt']) await copyRoot(p);
+
 const count = (f) => index.reduce((o, i) => ((o[f(i)] = (o[f(i)] || 0) + 1), o), {});
 const result = {
   pages: pages.size, kinds: count((i) => i.kind), templates: groups.size,
@@ -418,6 +441,7 @@ const result = {
   restItemsNotCrawled: crawl.sample ? 0 : [...meta.keys()].filter((p) => !pages.has(p)).length,
   sample: crawl.sample ? crawl.sample.targets : undefined,
   assets: assets.summary(), pagesWithForms: index.filter((i) => i.forms).length,
+  rootFiles,
 };
 writeJSON(path.join(ws.root, 'migration/export.json'), result);
 console.log(JSON.stringify(result, null, 2));
