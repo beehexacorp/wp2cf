@@ -4,7 +4,7 @@
 // Workers static-asset limits. Writes migration/verify.json; exit 1 if any old URL would 404.
 import fs from 'node:fs';
 import path from 'node:path';
-import { args, readJSON, writeJSON, workspace, queryPath } from '../lib/util.mjs';
+import { args, readJSON, writeJSON, workspace, queryPath, cssRefs } from '../lib/util.mjs';
 
 const a = args();
 const ws = workspace(path.resolve(a.out || '.'));
@@ -99,9 +99,8 @@ for (const f of htmlFiles) {
 // CSS url() references
 for (const f of [...files.keys()].filter((f) => f.endsWith('.css'))) {
   const css = fs.readFileSync(path.join(dist, f), 'utf8');
-  for (const m of css.matchAll(/url\(\s*['"]?([^'")]+)['"]?\s*\)/g)) {
-    const u = m[1].trim();
-    if (u.startsWith('data:') || /^(https?:)?\/\//.test(u) || u.startsWith('#')) continue;
+  for (const u of cssRefs(css)) {
+    if (/^(https?:)?\/\//.test(u)) continue;
     const t = path.posix.normalize(u.startsWith('/') ? u : path.posix.join(path.posix.dirname(f), u)).split(/[?#]/)[0];
     if (!served(t)) { if (!broken.has(t)) broken.set(t, []); if (broken.get(t).length < 3) broken.get(t).push(f); }
   }

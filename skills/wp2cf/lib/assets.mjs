@@ -2,7 +2,7 @@
 // CSS is parsed for url()/@import and fetched recursively; absolute site URLs inside CSS are relativized.
 import fs from 'node:fs';
 import path from 'node:path';
-import { get, log, relativize, sitePath, pool } from './util.mjs';
+import { get, log, relativize, sitePath, pool, cssRefs } from './util.mjs';
 
 const ASSET_EXT = /\.(jpe?g|png|gif|webp|avif|svg|ico|bmp|tiff?|css|js|mjs|json|map|woff2?|ttf|otf|eot|mp4|webm|ogg|mp3|wav|m4a|pdf|docx?|xlsx?|pptx?|zip|rar|7z|csv|txt|xml|gz)$/i;
 export const MAX_FILE = 25 * 1024 * 1024; // Workers static assets per-file limit
@@ -69,9 +69,7 @@ export class Assets {
   }
 
   collectCss(css, base) {
-    for (const m of css.matchAll(/url\(\s*(['"]?)([^'")]+)\1\s*\)|@import\s+(['"])([^'"]+)\3/g)) {
-      const u = (m[2] || m[4] || '').trim();
-      if (!u || u.startsWith('data:')) continue;
+    for (const u of cssRefs(css)) {
       const p = sitePath(u, base, this.hosts);
       if (this.isAsset(p) && !this.seen.has(p)) this.queue.add(p);
     }
