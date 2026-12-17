@@ -230,7 +230,15 @@ function prepare(p) {
   });
   const m = meta.get(p);
   const pageTitle = (m ? textOf(m.title?.rendered) : '') || $('h1').first().text().trim() || '';
-  return { $, seo, title, head, foot, forms, pageTitle, bodyClass: ($('body').attr('class') || '').replace(/\s+/g, ' ').trim(), lang: $('html').attr('lang') };
+  return { $, seo, title, head, foot, forms, pageTitle, bodyClass: ($('body').attr('class') || '').replace(/\s+/g, ' ').trim(), lang: $('html').attr('lang'), htmlAttrs: attrsOf($, 'html'), bodyAttrs: attrsOf($, 'body', ['class']) };
+}
+
+/** All attributes of <html>/<body> (dir="rtl", class="no-js", data-theme…) as an object; undefined when none. */
+function attrsOf($, sel, skip = []) {
+  const a = { ...($(sel).attr() || {}) };
+  for (const k of skip) delete a[k];
+  if (a.class) a.class = a.class.replace(/\s+/g, ' ').trim();
+  return Object.keys(a).length ? a : undefined;
 }
 
 // Class tokens naming the page being rendered (body_class/post_class/term/author archives): zeroed in the shell.
@@ -412,6 +420,8 @@ for (const [p, c] of pages) {
     queryAliases: aliasesByBase[p],
     lang: c.lang,
     bodyClass: c.bodyClass,
+    htmlAttrs: c.htmlAttrs,
+    bodyAttrs: c.bodyAttrs,
     shell: c.shellId ?? undefined,
     head: c.head,
     foot: c.foot,

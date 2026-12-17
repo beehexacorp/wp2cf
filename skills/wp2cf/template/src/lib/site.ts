@@ -9,7 +9,7 @@ import taxonomiesJson from '../../content/_data/taxonomies.json';
 export interface Item {
   permalink: string; kind: string; title: string; id?: number; date?: string; modified?: string;
   author?: string; categories?: string[]; tags?: string[]; excerpt?: string; featuredImage?: string;
-  lang?: string; bodyClass?: string; shell?: string; head?: string[]; foot?: string[]; seo?: string;
+  lang?: string; bodyClass?: string; htmlAttrs?: Record<string, string>; bodyAttrs?: Record<string, string>; shell?: string; head?: string[]; foot?: string[]; seo?: string;
   forms?: string[]; queryOf?: string; queryAliases?: Record<string, string>; body: string; file: string;
 }
 

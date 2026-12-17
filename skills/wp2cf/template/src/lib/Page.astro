@@ -15,7 +15,7 @@ const aliasScript = it.queryAliases && Object.keys(it.queryAliases).length
   : '';
 ---
 <!doctype html>
-<html lang={it.lang || site.lang}>
+<html {...it.htmlAttrs} lang={it.lang || site.lang}>
 <head>
 <meta charset="utf-8" />
 {aliasScript && <Fragment set:html={aliasScript} />}
@@ -23,7 +23,7 @@ const aliasScript = it.queryAliases && Object.keys(it.queryAliases).length
 <Fragment set:html={it.seo || `<title>${it.title ?? site.name}</title>`} />
 <Fragment set:html={frag(it.head)} />
 </head>
-<body class={it.bodyClass}>
+<body {...it.bodyAttrs} class={it.bodyClass}>
 <Fragment set:html={html} />
 <Fragment set:html={frag(it.foot)} />
 </body>
