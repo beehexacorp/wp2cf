@@ -30,7 +30,8 @@ function startSite({ rest = true } = {}) {
     }
     switch (u.pathname) {
       case '/': return send(page('<p>home</p>', `<link rel="https://api.w.org/" href="${origin}/wp-json/">`));
-      case '/hello/': return send(page('<div id="respond"><form id="commentform"></form></div>'));
+      case '/hello/': return send(page('<div id="respond"><form id="commentform"></form></div><iframe src="https://forms.newvendor.io/f/1"></iframe><form action="https://other.example/submit"><input name="e"></form><form action="/search" role="search"><input name="s"></form>',
+        '<script src="https://js.hsforms.net/forms/embed/v2.js"></script><script>hbspt.forms.create({portalId:"1",formId:"2"});</script><script src="https://www.googletagmanager.com/gtm.js"></script><script src="/wp-content/plugins/js_composer/assets/js/x.js"></script>'));
       case '/about/': return send(page('<p>about</p>'));
       case '/contact/': return send(page('<form action="/x"><input name="a"></form>',
         '<script src="/wp-content/plugins/fluent-form/x.js"></script><script>var c={ajax:"/wp-admin/admin-ajax.php",r:"/wp-json/custom/v1/submit"};</script>'));
@@ -80,4 +81,19 @@ test('REST disabled: falls back to sitemap and keeps risks without duplicates', 
   assert.match(s.risks[0], /REST API disabled/);
   assert.equal(new Set(s.risks).size, s.risks.length);
   assert.ok(s.pluginSignals && s.sampledPages && s.dynamicEndpoints, 'backward-compatible shape');
+});
+
+test('reports external embeds generically: named providers, unclassified hosts, ignored noise', async () => {
+  const s = await surveyOf();
+  const r = s.risks.join('\n');
+  assert.match(r, /External embeds \(HubSpot, unclassified: forms\.newvendor\.io, unclassified: other\.example\)/);
+  assert.ok(s.externalEmbeds.some((e) => e.provider === 'HubSpot' && e.via === 'inline'));
+  assert.ok(s.externalEmbeds.some((e) => e.provider === 'HubSpot' && e.via === 'script' && e.hosts.includes('js.hsforms.net')));
+  assert.ok(s.externalEmbeds.some((e) => e.provider === null && e.via === 'form-action' && e.hosts.includes('other.example')));
+  assert.ok(!s.externalEmbeds.some((e) => e.hosts.some((h) => h.includes('googletagmanager'))), 'analytics ignored');
+});
+
+test('WPBakery gets a visual-check note including vc_grid / admin-ajax', async () => {
+  const s = await surveyOf();
+  assert.match(s.risks.join('\n'), /WPBakery.*vc_grid.*admin-ajax/);
 });

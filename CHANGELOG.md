@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased
+- Feature: survey reports third-party embeds that have no `<form>` in the raw HTML (HubSpot `hbspt.forms.create`,
+  Typeform, Jotform, Marketo, Pardot, Calendly, Mailchimp, …). Detection is generic: every off-origin `<script src>`,
+  `<iframe src>` and `<form action>` is a candidate; `scripts/providers.json` only names known providers and lists
+  hosts to ignore (analytics, fonts, CDNs). Unknown iframe / form-action hosts are reported as `unclassified`; unknown
+  script hosts stay in `survey.json` only. New `externalEmbeds` field and one risk line ("still work statically,
+  re-test after go-live"). Forms posting to an off-origin `action` are no longer reported as "needs a replacement".
+- Feature: survey adds a WPBakery (`js_composer`) risk: check stretched rows, waypoints and tabs visually; `vc_grid`
+  loads through `admin-ajax.php` and cannot work statically.
 - Feature: survey detects plugins beyond the homepage. It now samples a recent post, up to 3 keyword pages
   (contact/quiz/shop/cart…) and one URL per custom post type, and runs asset, `<form>`, comment-form and
   `admin-ajax.php` / custom `/wp-json/` route detection on every sampled page. `has()` reads one signal list built from
