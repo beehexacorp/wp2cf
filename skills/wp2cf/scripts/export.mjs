@@ -167,7 +167,8 @@ log(`crawl: ${pagePaths.length} pages (${Object.keys(crawl.queries || {}).length
 const shells = {};     // id -> {before, after, sample}
 const fragments = {};  // id -> html
 const DROP_SCRIPT = /wp-emoji|emoji-release|comment-reply|contact-form-7|wpcf7|recaptcha|grecaptcha|hcaptcha|turnstile|admin-bar|stats\.wp\.com|akismet|wpforms|gravityforms|gform|ninja-forms|fluentform|wp-api-fetch|wp\.apiFetch\.nonce|wpApiSettings|speculationrules|jetpack-stats|_stq\b/i;
-const NAV_STATE = /\b(current-menu-item|current_page_item|current-menu-ancestor|current-menu-parent|current_page_parent|current_page_ancestor|current-cat|current-post-ancestor)\b/g;
+// WordPress "where am I" state classes (menus, page lists, category lists) — differ per page, never part of the shell
+const NAV_STATE_CLASS = /^current[-_](menu|page|post|cat|category|tag)[-_a-z]*$/;
 const SEO_SEL = 'head title, head meta[name=description], head meta[name=robots], head meta[name^="twitter:"], head meta[property^="og:"], head meta[property^="article:"], head link[rel=canonical], head link[rel=alternate][hreflang], head link[rel=prev], head link[rel=next], script[type="application/ld+json"]';
 const HEAD_KEEP = 'link[rel=stylesheet], link[rel=preload], link[rel=preconnect], link[rel=dns-prefetch], link[rel=icon], link[rel="shortcut icon"], link[rel=apple-touch-icon], link[rel=modulepreload], style, script, noscript, meta[name=viewport], meta[name=theme-color], meta[name="google-site-verification"], meta[name="facebook-domain-verification"]';
 // query-string URLs → where they live on the static site (own page, base page, or redirect target)
@@ -232,11 +233,30 @@ function prepare(p) {
   return { $, seo, title, head, foot, forms, pageTitle, bodyClass: ($('body').attr('class') || '').replace(/\s+/g, ' ').trim(), lang: $('html').attr('lang') };
 }
 
+// Class tokens naming the page being rendered (body_class/post_class/term/author archives): zeroed in the shell.
+const PAGE_ID_CLASS = /^(postid|page-id|parent-pageid|post|term|category|tag|author|attachmentid|attachment-id|cat|taxonomy-id|archive-id)-\d+$/;
+// Stable numeric ids of theme/menu/widget items: identical on every page, only ignored when comparing pages.
+const ITEM_ID_CLASS = /^(menu-item|page-item|cat-item|tag-item|comment|wp-image|wp-att|widget|elementor-element|elementor|elementor-column)-\d+$/;
+// Page-state classes that only exist on some pages (never in the shell, nor in comparisons)
+const STATE_CLASS = /^(logged-in|admin-bar|customize-support|no-customize-support|wp-singular|paged|paged-\d+|single-paged-\d+|page-paged-\d+|archive-paged-\d+|search-results|search-no-results|error404|hentry|status-[a-z]+|sticky)$/;
+
+/** Normalize one class="…" value. mode 'shell': only page-specific tokens zeroed. mode 'compare': also item ids and state. */
+function normClass(c, mode = 'shell') {
+  const out = [];
+  for (const t of c.split(/\s+/).filter(Boolean)) {
+    if (NAV_STATE_CLASS.test(t)) continue;
+    if (mode === 'compare' && STATE_CLASS.test(t)) continue;
+    if (PAGE_ID_CLASS.test(t)) out.push(t.replace(/\d+$/, '0'));
+    else if (mode === 'compare' && ITEM_ID_CLASS.test(t)) out.push(t.replace(/\d+$/, '0'));
+    else out.push(t);
+  }
+  return out.join(' ');
+}
+
 /** Remove page-specific noise so the same theme chrome hashes the same on every page. */
-function normalize(html, title) {
-  let out = relativize(html, hosts).replace(NAV_STATE, '').replace(/\s+aria-current="page"/g, '')
-    .replace(/class="([^"]*)"/g, (_, c) => `class="${c.replace(/\s+/g, ' ').trim()}"`)
-    .replace(/\b(postid|page-id|post|term|category-id|tag-id|author-id)-\d+\b/g, '$1-0');
+function normalize(html, title, mode = 'shell') {
+  let out = relativize(html, hosts).replace(/\s+aria-current="page"/g, '')
+    .replace(/class="([^"]*)"/g, (_, c) => `class="${normClass(c, mode)}"`);
   if (title && title.length > 3) {
     for (const v of new Set([title, escHtml(title), escHtml(title).replace(/"/g, '&quot;'), title.replace(/'/g, '&#8217;').replace(/–/g, '&#8211;'), escHtml(title).replace(/'/g, '&#8217;').replace(/–/g, '&#8211;')]))
       out = out.split(`>${v}<`).join('><!--WP2CF-TITLE--><');
@@ -246,7 +266,11 @@ function normalize(html, title) {
 
 const elKids = ($, el) => $(el).children().toArray();
 const ownText = ($, el) => $(el).contents().toArray().filter((n) => n.type === 'text').map((n) => n.data).join('').replace(/\s+/g, ' ').trim();
-const attrs = (el, title) => normalize(JSON.stringify(el.attribs || {}), title);
+const attrs = (el, title) => {
+  const a = { ...(el.attribs || {}) };
+  if (typeof a.class === 'string') a.class = normClass(a.class, 'compare');
+  return normalize(JSON.stringify(a), title, 'compare');
+};
 
 /** Element signature used to align children across pages: tag#id.firstClass (ids/numbers normalized). */
 const sig = (el) => `${el.tagName}#${(el.attribs?.id || '').replace(/\d+/g, '0')}.${(el.attribs?.class || '').trim().split(/\s+/)[0].replace(/\d+/g, '0')}`;
@@ -271,7 +295,7 @@ function align(ca, cb) {
  *  (they just produce a shell variant); a node with no alignable children counts as one difference. */
 function diffPaths(A, a, B, b, pth, out) {
   const html = (S, el) => (el.tagName === 'body' ? S.$(el).html() : S.$.html(el)) || '';
-  if (normalize(html(A, a), A.pageTitle) === normalize(html(B, b), B.pageTitle)) return;
+  if (normalize(html(A, a), A.pageTitle, 'compare') === normalize(html(B, b), B.pageTitle, 'compare')) return;
   const top = pth.length === 0; // <body>: its class is stored per page, so don't let it count as a difference
   if (!top && (ownText(A.$, a) !== ownText(B.$, b) || attrs(a, A.pageTitle) !== attrs(b, B.pageTitle))) { out.push(pth); return; }
   const ca = elKids(A.$, a), cb = elKids(B.$, b);
