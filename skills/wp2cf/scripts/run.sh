@@ -11,6 +11,12 @@ set -euo pipefail
 URL="${1:?usage: run.sh <wordpress-url> [workspace] [--max-pages N]}"; shift
 B="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SKILL="$(dirname "$B")"
+# fail fast: the pinned Astro needs the Node version in template/package.json "engines"
+node -e '
+const need=require(process.argv[1]).engines.node.replace(/^[^\d]*/,"").split(".").map(Number);
+const have=process.versions.node.split(".").map(Number);
+for(let i=0;i<3;i++){if(have[i]>need[i])process.exit(0);if(have[i]<need[i]){console.error("[wp2cf] Node "+process.versions.node+" is too old; need >="+need.join(".")+" (Astro requirement). Upgrade Node and re-run.");process.exit(1)}}
+' "$SKILL/template/package.json"
 HOST=$(node -e "const u=process.argv[1];console.log(new URL(u.startsWith('http')?u:'https://'+u).hostname.replace(/^www\./,''))" "$URL")
 WS="${WP2CF_WORKSPACE:-$PWD/wp2cf-sites}/$HOST"
 if [ $# -gt 0 ] && [[ "$1" != --* ]]; then WS="$1"; shift; fi

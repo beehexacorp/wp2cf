@@ -2,7 +2,7 @@
 name: wp2cf
 description: Migrate a public WordPress website to a static Astro site hosted on Cloudflare Workers, end to end - survey, export (REST API + full crawl), keep every old URL, download all media and theme assets, build, verify 100% URL coverage, visually diff against the live site, fix, deploy a noindex preview on workers.dev, then go live after the owner approves. Use when the user asks to migrate, move or convert a WordPress site to Cloudflare (Workers or Pages), to a static site, or to Astro, or wants to get off WordPress hosting, or types /wp2cf <url>.
 license: MIT
-compatibility: Needs Node.js 22.12+, npm, bash and curl. Visual compare installs Playwright + Chromium on first use. Deploying needs a Cloudflare account.
+compatibility: Needs Node.js 22.23.4+, npm, bash and curl. Visual compare installs Playwright + Chromium on first use. Deploying needs a Cloudflare account.
 metadata:
   version: "0.4.0"
   repository: https://github.com/beehexacorp/wp2cf
