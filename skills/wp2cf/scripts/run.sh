@@ -23,7 +23,7 @@ if [ $# -gt 0 ] && [[ "$1" != --* ]]; then WS="$1"; shift; fi
 MODE=--sample; EXPORT_ARGS=()
 for x in "$@"; do if [ "$x" = --full ]; then MODE=""; else EXPORT_ARGS+=("$x"); fi; done
 mkdir -p "$WS"; WS="$(cd "$WS" && pwd)"
-export NODE_OPTIONS="${NODE_OPTIONS:-} --dns-result-order=ipv4first"  # avoids hangs on hosts with broken IPv6
+. "$B/node-env.sh"  # IPv4 first; follow HTTPS_PROXY if one is set
 
 npm_i() { for i in 1 2 3; do npm install --no-audit --no-fund --loglevel=error "$@" && return 0; echo "[wp2cf] npm install retry $i"; sleep 5; done; return 1; }
 # skill dependencies (cheerio) — installed once next to the scripts

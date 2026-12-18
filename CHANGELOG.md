@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Fix: behind a proxy every run failed with "fetch failed": Node's fetch ignores `HTTPS_PROXY` / `HTTP_PROXY`.
+  `run.sh` and `deploy.sh` now source `scripts/node-env.sh`, which sets `NODE_USE_ENV_PROXY=1` when a proxy is
+  set (Node 22.21+; older Node gets a warning). `survey.mjs` run on its own says what to set (#12).
 - Fix: sites using Jetpack / Page Optimize CSS/JS concatenation (`/_static/??/a.css,b.css` or `/_static/??-eJz…`)
   lost all that CSS/JS, because the file list is in the query string that a static host drops (saucal.com: pages
   almost unstyled, 27.5% average visual difference). Each concatenated URL is now downloaded once to

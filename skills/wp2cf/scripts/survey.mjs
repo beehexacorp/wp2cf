@@ -11,7 +11,12 @@ if (!input || !a.out) { console.error('usage: survey.mjs <url> --out <dir>'); pr
 const ws = workspace(a.out);
 
 const home = await getText(input.startsWith('http') ? input : `https://${input}`);
-if (home.error) { console.error(`homepage unreachable: ${home.error}`); process.exit(1); }
+if (home.error) {
+  const proxy = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy'].some((k) => process.env[k]);
+  console.error(`homepage unreachable: ${home.error}`);
+  if (proxy && !process.env.NODE_USE_ENV_PROXY) console.error('a proxy is set but Node ignores it: rerun with NODE_USE_ENV_PROXY=1 (Node 22.21+), or use run.sh which sets it');
+  process.exit(1);
+}
 if (!home.ok) { console.error(`homepage HTTP ${home.status}`); process.exit(1); }
 const origin = new URL(home.url).origin; // after redirects: canonical scheme + host
 const hosts = siteHosts(origin);

@@ -74,6 +74,9 @@ Requirements: Node.js 22.23.4+, npm, bash, curl. Playwright + Chromium are insta
 (skip with `WP2CF_NO_COMPARE=1`). To deploy you need a Cloudflare account: run `npx wrangler login`, or set
 `CLOUDFLARE_API_TOKEN` (plus `CLOUDFLARE_ACCOUNT_ID` if the token can see several accounts).
 
+Behind a proxy: `run.sh` and `deploy.sh` follow `HTTPS_PROXY` / `HTTP_PROXY` (they set `NODE_USE_ENV_PROXY=1`, which
+needs Node.js 22.21+). When you run a script on its own, set `NODE_USE_ENV_PROXY=1` yourself.
+
 ## What happens
 
 | Step | Script | Output |
