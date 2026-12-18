@@ -1,6 +1,17 @@
 # Changelog
 
 ## Unreleased
+- Fix: a site that is not WordPress no longer runs the whole pipeline. `survey.mjs` computed `isWordPress` but
+  nothing read it, so a plain static site was surveyed, exported, built and (with credentials) deployed as a
+  preview, exiting 0. Survey now stops with a clear message when there is no REST API and no `wp-content`/
+  `wp-includes`; pass `--allow-non-wp` to override. `run.sh`'s summary JSON now includes `isWordPress`. (#28)
+- Fix: deploying no longer discards the owner's manual redirects, headers and go-live routes. `deploy.sh` re-runs
+  `scaffold.mjs`, which regenerated `public/_redirects`/`public/_headers` from scratch and reset `wrangler.jsonc`
+  `routes` to `[]` whenever the file had an inline comment or trailing comma (the old parser stripped only
+  full-line `//` comments and swallowed the error). Manual redirects/headers now live in
+  `public/_redirects.local` / `public/_headers.local` and are merged in on every run; `wrangler.jsonc` is parsed
+  as real JSONC (string-aware comment stripping + trailing commas) and scaffold **stops** instead of dropping
+  `routes` when it cannot be parsed. (#23)
 - Fix: `compare.mjs` no longer diffs a page whose height ran away on one side (>10× the other and >32000 px, e.g. Salient
   masonry on the live mobile page: 7,139,205 px). It is reported as `unreliable` and left out of the average.
 - Fix: `compare.mjs` waits (max 16 s) until Perfmatters-delayed stylesheets (`link[data-pmdelayedstyle]`) have their `href` before

@@ -29,7 +29,7 @@ function startSite({ rest = true } = {}) {
       return json([], { 'x-wp-total': '0' });
     }
     switch (u.pathname) {
-      case '/': return send(page('<p>home</p>', `<link rel="https://api.w.org/" href="${origin}/wp-json/">`));
+      case '/': return send(page('<p>home</p>', `<link rel="https://api.w.org/" href="${origin}/wp-json/"><link rel="stylesheet" href="/wp-content/themes/t/style.css">`));
       case '/hello/': return send(page('<div id="respond"><form id="commentform"></form></div><iframe src="https://forms.newvendor.io/f/1"></iframe><form action="https://other.example/submit"><input name="e"></form><form action="/search" role="search"><input name="s"></form>',
         '<script src="https://js.hsforms.net/forms/embed/v2.js"></script><script>hbspt.forms.create({portalId:"1",formId:"2"});</script><script src="https://www.googletagmanager.com/gtm.js"></script><script src="/wp-content/plugins/js_composer/assets/js/x.js"></script>'));
       case '/about/': return send(page('<p>about</p>'));
