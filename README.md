@@ -70,7 +70,7 @@ WP2CF_PREVIEW_ZONE=previews.example.net  # previews at https://<site-slug>.previ
 WP2CF_WORKSPACE=$HOME/wp2cf-sites
 ```
 
-Requirements: Node.js 22.12+, npm, bash, curl. Playwright + Chromium are installed on first use for screenshots
+Requirements: Node.js 22.23.4+, npm, bash, curl. Playwright + Chromium are installed on first use for screenshots
 (skip with `WP2CF_NO_COMPARE=1`). To deploy you need a Cloudflare account: run `npx wrangler login`, or set
 `CLOUDFLARE_API_TOKEN` (plus `CLOUDFLARE_ACCOUNT_ID` if the token can see several accounts).
 

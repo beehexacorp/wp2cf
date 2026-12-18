@@ -6,6 +6,78 @@
   almost unstyled, 27.5% average visual difference). Each concatenated URL is now downloaded once to
   `/_static/wp2cf-<hash>.css|js` and the `<link>` / `<script>` points there, `<noscript>` copies included
   (saucal.com: 1.2%) (#5).
+- Fix: `compare.mjs` no longer diffs a page whose height ran away on one side (>10× the other and >32000 px, e.g. Salient
+  masonry on the live mobile page: 7,139,205 px). It is reported as `unreliable` and left out of the average.
+- Fix: `compare.mjs` waits (max 16 s) until Perfmatters-delayed stylesheets (`link[data-pmdelayedstyle]`) have their `href` before
+  screenshotting (`--css-wait <seconds>`, default 16, 0 = off), so a not-yet-styled page is no longer diffed as a real regression (cudedesign.co.uk: 18.9 % on `/`).
+- Fix: one theme shell per page when header/footer carried page-specific noise (outerboxdesign.com: 3 pages → 3 shells).
+  `normalize()` now drops WP Rocket `data-rocket-location-hash`, folds Gravity Forms `gf_browser_*` to one value, turns a
+  `<form action>` equal to the page's own path (or `""`) into a placeholder that `Page.astro` fills with the current
+  permalink, and undoes WP Rocket LazyLoad (`data-lazy-src` + `<noscript>` twin → plain `<img>`) before hashing.
+  Also normalized for the shell: Bricks random `brxe-xxxxxx` ids, `aria-current` classes, per-page `<noscript>` blocks that
+  only hold stylesheet links, whitespace left by removed nodes, and a menu link to the page itself whose text equals the
+  page title. Search forms keep their `action`.
+- Feature: survey reports third-party embeds that have no `<form>` in the raw HTML (HubSpot `hbspt.forms.create`,
+  Typeform, Jotform, Marketo, Pardot, Calendly, Mailchimp, …). Detection is generic: every off-origin `<script src>`,
+  `<iframe src>` and `<form action>` is a candidate; `scripts/providers.json` only names known providers and lists
+  hosts to ignore (analytics, fonts, CDNs). Unknown iframe / form-action hosts are reported as `unclassified`; unknown
+  script hosts stay in `survey.json` only. New `externalEmbeds` field and one risk line ("still work statically,
+  re-test after go-live"). Forms posting to an off-origin `action` are no longer reported as "needs a replacement".
+- Feature: survey adds a WPBakery (`js_composer`) risk: check stretched rows, waypoints and tabs visually; `vc_grid`
+  loads through `admin-ajax.php` and cannot work statically.
+- Fix: export kept only `lang` and the body `class`, so `<html dir="rtl">`, `<html class="no-js">` and `<body data-*>`
+  were lost (RTL sites changed layout). Every `<html>` and `<body>` attribute is now stored in the page frontmatter
+  (`htmlAttrs`, `bodyAttrs`) and spread in `Page.astro`. Test: `tests/attrs.test.mjs`.
+- Feature: survey detects plugins beyond the homepage. It now samples a recent post, up to 3 keyword pages
+  (contact/quiz/shop/cart…) and one URL per custom post type, and runs asset, `<form>`, comment-form and
+  `admin-ajax.php` / custom `/wp-json/` route detection on every sampled page. `has()` reads one signal list built from
+  asset slugs, REST `namespaces`, post-type slugs and sitemap file names. New risks: Quiz Survey Master, Formidable,
+  Forminator, Everest Forms, JetFormBuilder, Happy Forms, EDD, LMS plugins, Events Calendar, cache/optimizer plugins,
+  Redirection, comment forms and AJAX endpoints. `survey.json` keeps all old fields and adds `pluginSignals`,
+  `sampledPages` and `dynamicEndpoints`.
+- Fix: shell extraction `normalize()` rewrote `post-<n>`, `term-<n>`, `postid-<n>`, `page-id-<n>` etc. to `…-0` anywhere in
+  header/footer HTML, corrupting hrefs and image URLs (`/tag/post-2024/` -> `/tag/post-0/`). The zeroing now applies
+  only inside `class="…"` values. WordPress class handling is now token-based (`normClass`): page-id tokens
+  (`postid-`, `page-id-`, `parent-pageid-`, `post-`, `term-`, `category-`, `tag-`, `author-`, `attachmentid-`) are zeroed in the
+  shell; when comparing pages, item ids (`menu-item-`, `page-item-`, `cat-item-`, `wp-image-`…) and page-state classes
+  (`logged-in`, `hentry`, `status-*`, `paged-*`…) are also ignored. `current-menu-*`/`current_page_*`/`current-cat*`
+  state classes are dropped only from class values, no longer from text or URLs.
+- Fix: documented minimum Node (22.12) was below what the pinned Astro 7.4.12 requires (>=22.23.4), so `run.sh`
+  crawled and exported, then died at `astro build`. README, SKILL.md and both `engines` fields now say 22.23.4,
+  and `run.sh` checks the running Node against the template's `engines` before the survey starts.
+
+## 0.4.0 — 2026-12-16
+- Fix: asset URLs were cut at a U+202F narrow no-break space (and other Unicode spaces) because the collector and
+  verify used `\s`, which matches them. macOS screenshot uploads ("… at 5.30.58<U+202F>PM.png") were never
+  downloaded and showed as a broken favicon/icon on every page. Both now terminate URLs on ASCII whitespace only.
+  Broken-link reports also de-duplicate the page list (one entry per page, not per occurrence). (#21)
+- Fix: root files are migrated. `export.mjs` now copies `/robots.txt` (keeping the crawl rules, repointing any
+  `Sitemap:` line at the new `/sitemap.xml`), `/favicon.ico`, `/ads.txt`, `/app-ads.txt` and
+  `/.well-known/security.txt` when the old site serves them, into `public/`, and lists them in `export.json`
+  (`rootFiles`). Previously `robots.txt` was only read for its `Sitemap:` lines, so the owner's `Disallow` rules
+  and the favicon 404'd after go-live. (#22)
+- Fix: `ASSET_EXT` now includes `.webmanifest`, `.lottie`, `.mov`, `.m4v`, `.ogv`, `.flac`, `.vtt`, `.glb`,
+  `.gltf`, so these are downloaded instead of 404ing. (#35)
+- Fix: HTML comments are stripped before scanning for assets and links, so a commented-out `<script src>` /
+  `<link>` is no longer downloaded as a (missing) asset or reported as a broken link on every page. (#45)
+- Fix: compare diffed only the top 5000 px and ignored height differences, so a page whose break sat below the
+  fold (silkcommerce.com: HubSpot forms under the footer, pages 500–670 px taller) scored 0%. The whole page is
+  now captured and diffed in chunks (the composite PNG still shows the top 5000 px), and a `heightMismatch` (px)
+  is flagged on every pair whose heights differ by more than max(50 px, 1%); `run.sh`'s summary prints
+  `heightMismatches` and the per-page Δ. (#48)
+- Fix: compare never triggered "delay JS until interaction" plugins (WP Rocket Delay JS, Perfmatters, …), so both
+  sides were screenshotted before any JS ran and sliders/heroes were never actually compared. `shot()` now fires
+  mouse-move, wheel, touchstart and keydown, then waits for network idle. (#43)
+- Fix: a Cloudflare bot-challenge page (or any HTTP ≥ 400) on either side was screenshotted and diffed as if it
+  were the real page, producing 33–79% phantom diffs. The `goto` response is now checked (status,
+  `cf-mitigated: challenge` header, challenge title/markup via the new `challengePage()` in `lib/util.mjs`);
+  such pairs are reported as `blocked: …`, left out of the average and counted in the summary. (#33)
+- Fix: lazy-loaded images (Smush, lazysizes) were often still blank in the screenshots, inflating diffs at
+  random; compare now waits until every `img` is complete (bounded at 8 s) after the scroll pass. (#13)
+- Fix: a subdirectory URL without a trailing slash (`https://example.com/blog`) was treated as the site root, so
+  `basePath` was `/` and the export was not limited to `/blog/`. `survey.mjs` now records the final (redirected)
+  homepage URL as `home`, and `export.mjs` derives `basePath` from it via the new `basePathOf()` in `lib/util.mjs`
+  (strips only a file-like last segment, always ends with `/`). Re-run `survey.mjs` on old workspaces. (#29, #32)
 
 ## 0.3.0 — 2026-12-01
 - Fix: full runs missed pages behind query strings. Every link with `?` was skipped, so Query Loop pagination

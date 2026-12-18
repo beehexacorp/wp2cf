@@ -1,0 +1,85 @@
+// Compare-step accuracy:
+//  #33 a bot-challenge / HTTP>=400 page is marked blocked, not diffed as the real page
+//  #43 "delay JS until interaction" content is loaded before the screenshot
+//  #48 the diff covers the whole page (not only the top 5000 px) and height mismatches are flagged
+//  #13 images are awaited before the screenshot (covered by the same integration run)
+// The integration test needs Playwright + Chromium next to the skill (run.sh installs them on first use)
+// and skips itself when they are absent, so plain CI runs stay green.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import { execFile } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { challengePage } from '../skills/wp2cf/lib/util.mjs';
+
+const scripts = path.join(path.dirname(fileURLToPath(import.meta.url)), '../skills/wp2cf/scripts');
+
+test('challengePage recognises Cloudflare interstitials and nothing else', () => {
+  assert.equal(challengePage({ headers: { 'cf-mitigated': 'challenge' } }), 'cf-mitigated=challenge');
+  assert.match(challengePage({ title: 'Just a moment...' }), /challenge page/);
+  assert.match(challengePage({ title: 'coalitiontechnologies.com — Performing security verification' }), /challenge page/);
+  assert.match(challengePage({ html: '<script>window._cf_chl_opt={}</script>' }), /challenge markup/);
+  assert.equal(challengePage({ title: 'Hello world – Mock', html: '<p>regular page</p>' }), null);
+  assert.equal(challengePage({}), null);
+});
+
+// ---- integration: two tiny sites, three paths ----
+let hasBrowser = false;
+try {
+  const { chromium } = createRequire(path.join(scripts, 'x.mjs'))('playwright');
+  hasBrowser = fs.existsSync(chromium.executablePath());
+} catch {}
+
+const page = (body, title = 'Page') =>
+  `<!doctype html><html><head><title>${title}</title><style>body{margin:0}</style></head><body>${body}</body></html>`;
+const tall = (h, blockColor) =>
+  page(`<div style="height:5600px;background:#eee"></div><div style="height:300px;background:${blockColor}"></div><div style="height:${h - 5900}px;background:#eee"></div>`);
+const serve = (routes) => new Promise((r) => {
+  const s = http.createServer((req, res) => {
+    const [status, body] = routes[req.url] || [404, page('nope')];
+    res.writeHead(status, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(body);
+  });
+  s.listen(0, '127.0.0.1', () => r({ origin: `http://127.0.0.1:${s.address().port}`, close: () => s.close() }));
+});
+
+test('compare: blocked challenge, below-5000px breaks and delay-JS are all handled', { skip: !hasBrowser && 'playwright/chromium not installed' }, async () => {
+  const delayOld = page(`<div style="height:600px;background:#eee"></div><div id="hero" style="height:400px"></div>
+<script>const f=()=>{document.getElementById('hero').style.background='#00f'};addEventListener('mousemove',f,{once:true});addEventListener('wheel',f,{once:true});</script>`);
+  const delayNew = page('<div style="height:600px;background:#eee"></div><div id="hero" style="height:400px;background:#00f"></div>');
+  const oldSite = await serve({
+    '/below/': [200, tall(6200, '#f00')],
+    '/blocked/': [403, page('Verifying…', 'Just a moment...')],
+    '/delay/': [200, delayOld],
+  });
+  const newSite = await serve({
+    '/below/': [200, tall(6800, '#0f0')], // different block below 5000px + 600px taller
+    '/blocked/': [200, page('fine')],
+    '/delay/': [200, delayNew],
+  });
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'wp2cf-compare-'));
+  fs.mkdirSync(path.join(ws, 'migration'), { recursive: true });
+  fs.writeFileSync(path.join(ws, 'migration/survey.json'), JSON.stringify({ origin: oldSite.origin }));
+  try {
+    await new Promise((resolve, reject) => execFile('node',
+      [path.join(scripts, 'compare.mjs'), '--out', ws, '--target', newSite.origin, '--paths', '/below/,/blocked/,/delay/'],
+      { maxBuffer: 1 << 26 }, (e, out, err) => (e ? reject(Object.assign(e, { stderr: err })) : resolve(out))));
+    const report = JSON.parse(fs.readFileSync(path.join(ws, 'migration/compare/report.json'), 'utf8'));
+    const d = (p) => report.find((r) => r.path === p && r.viewport === 'desktop');
+
+    const blocked = d('/blocked/');
+    assert.match(blocked.old, /^blocked: HTTP 403/, 'challenge page is not diffed'); // #33
+    assert.equal(blocked.diffPct, undefined);
+
+    const below = d('/below/');
+    assert.ok(below.diffPct > 0.5, `break below 5000px is seen (diffPct ${below.diffPct})`); // #48
+    assert.ok(below.heightMismatch > 400, `height delta flagged (${below.heightMismatch})`);  // #48
+
+    const delay = d('/delay/');
+    assert.ok(delay.diffPct < 0.5, `delay-JS content loaded on the old side (diffPct ${delay.diffPct})`); // #43
+  } finally { oldSite.close(); newSite.close(); }
+});
