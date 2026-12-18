@@ -57,6 +57,10 @@ async function shot(ctx, url) {
     await page.mouse.wheel(0, 200);
     await page.evaluate(() => { document.dispatchEvent(new Event('touchstart', { bubbles: true })); document.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true })); });
     await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
+    // Perfmatters "delay CSS" (<link data-pmdelayedstyle>, no href until woken) also has a 15 s fallback timer: if the events above
+    // did not wake it (or woke it late), wait for it — screenshotting before the sheets apply shows unstyled forms/cards on one side only
+    await page.waitForFunction(() => [...document.querySelectorAll('link[data-pmdelayedstyle]')].every((l) => l.getAttribute('href')), { timeout: 16000 }).catch(() => {});
+    await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
     // trigger lazy-loaded images, then return to top; freeze animations
     await page.evaluate(async (cap) => { for (let y = 0; y < Math.min(document.body.scrollHeight, cap); y += 600) { window.scrollTo(0, y); await new Promise((r) => setTimeout(r, 120)); } window.scrollTo(0, 0); }, MAX_CAPTURE);
     // wait until every image actually finished loading (lazy-load needs it), bounded
@@ -122,7 +126,10 @@ for (const vp of VIEWPORTS) {
     const [o, n] = [await shot(ctx, oldUrl), await shot(ctx, newUrl)];
     const file = path.join(outDir, `${p.replace(/^\/+|\/+$/g, '') ? slugify(p) : 'home'}-${vp.name}.png`);
     let r = { path: p, viewport: vp.name, old: o.status, new: n.status };
-    if (o.buf && n.buf) {
+    // a page whose JS runs a layout away (e.g. Salient masonry on mobile: 7,000,000 px tall) cannot be diffed meaningfully
+    const runaway = o.buf && n.buf && Math.max(o.height, n.height) > 2 * MAX_CAPTURE && Math.max(o.height, n.height) > 10 * Math.min(o.height, n.height);
+    if (runaway) r.unreliable = `${o.height > n.height ? 'old' : 'new'} page height ${Math.max(o.height, n.height)}px vs ${Math.min(o.height, n.height)}px: layout runaway on that side, not diffed`;
+    else if (o.buf && n.buf) {
       const c = await composite(ctx, o.buf, n.buf, file);
       const delta = Math.abs(o.height - n.height);
       r = { ...r, diffPct: c.pct, heightOld: o.height, heightNew: n.height, image: path.relative(ws.root, file) };
@@ -130,7 +137,7 @@ for (const vp of VIEWPORTS) {
       if (delta > Math.max(50, Math.round(Math.max(o.height, n.height) * 0.01))) r.heightMismatch = delta;
     }
     report.push(r);
-    console.error(`[compare] ${vp.name} ${p} → ${r.diffPct ?? r.new}%${r.heightMismatch ? ` (height Δ${r.heightMismatch}px)` : ''}`);
+    console.error(`[compare] ${vp.name} ${p} → ${r.unreliable ? `NOT DIFFED (${r.unreliable})` : `${r.diffPct ?? r.new}%`}${r.heightMismatch ? ` (height Δ${r.heightMismatch}px)` : ''}`);
   }
   await ctx.close();
 }
@@ -140,5 +147,7 @@ writeJSON(path.join(outDir, 'report.json'), report);
 const avg = report.filter((r) => r.diffPct != null).reduce((s, r, _, arr) => s + r.diffPct / arr.length, 0);
 const blocked = report.filter((r) => /^blocked/.test(String(r.old)) || /^blocked/.test(String(r.new)));
 for (const b of blocked) console.error(`[compare] WARNING ${b.viewport} ${b.path} not compared — old: ${b.old}, new: ${b.new}`);
+const unreliable = report.filter((r) => r.unreliable);
+for (const u of unreliable) console.error(`[compare] WARNING ${u.viewport} ${u.path} not compared — ${u.unreliable}`);
 const heightMismatches = report.filter((r) => r.heightMismatch).length;
-console.log(JSON.stringify({ samples: report.length, avgDiffPct: +avg.toFixed(2), blocked: blocked.length, heightMismatches, worst: report.slice(0, 6) }, null, 2));
+console.log(JSON.stringify({ samples: report.length, avgDiffPct: +avg.toFixed(2), blocked: blocked.length, unreliable: unreliable.length, heightMismatches, worst: report.slice(0, 6) }, null, 2));
