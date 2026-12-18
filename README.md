@@ -20,6 +20,25 @@ go to the live site. Run `--full` when the owner is happy.
 
 No WordPress admin login, SSH or database dump needed: only the public site.
 
+![Original WordPress site next to its static copy on Cloudflare Workers](docs/images/before-after.png)
+
+*A demo WordPress site and the static copy wp2cf made from it: 3 sample pages, 100% URL coverage, 0 broken internal links.*
+
+## Try it on a site you can throw away
+
+No WordPress site at hand, or not ready to point a tool at a real one? [`examples/demo-wordpress/`](examples/demo-wordpress/)
+starts a local demo WordPress in Docker (12 posts, 4 pages) so you can see the whole run, offline and with no Cloudflare account:
+
+```bash
+cd examples/demo-wordpress && docker compose up -d db wordpress && sleep 30 && ./seed.sh && cd ../..
+WP2CF_NO_DEPLOY=1 bash skills/wp2cf/scripts/run.sh http://127.0.0.1:8089
+```
+
+Open `wp2cf-sites/127.0.0.1/migration/compare/` for the old, new and diff screenshots, and `migration/verify.json` for URL coverage.
+On our demo (wp2cf 0.4.0) the visual difference was 2-3% on desktop and 7-11% on mobile for the 3 sample pages, 5.7% on average,
+with 100% URL coverage and 0 broken internal links. Most of the difference is small vertical offsets of text blocks, visible in the diff image;
+the 0.45% average in the table below is the larger 216-page benchmark.
+
 ## Why
 
 - **No more WordPress hosting, updates, plugin patches or hacked installs.** What is left is static files on

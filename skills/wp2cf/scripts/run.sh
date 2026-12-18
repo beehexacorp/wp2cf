@@ -49,7 +49,17 @@ if [ "${WP2CF_NO_COMPARE:-}" != 1 ]; then
   npx wrangler dev --port $PORT --ip 127.0.0.1 > migration/wrangler-dev.log 2>&1 & DEV=$!
   trap 'kill $DEV 2>/dev/null || true' EXIT
   for i in $(seq 1 60); do curl -s -o /dev/null "http://127.0.0.1:$PORT/" && break; sleep 1; done
-  node "$B/compare.mjs" --out . --target "http://127.0.0.1:$PORT" --n 12 > /dev/null || echo "[wp2cf] compare failed (see output above)"
+  run_compare() { node "$B/compare.mjs" --out . --target "http://127.0.0.1:$PORT" --n 12 > /dev/null 2> migration/compare.err; }
+  if ! run_compare; then
+    # Playwright found but its browser is missing or outdated (e.g. after a Playwright upgrade): install Chromium once, retry
+    if grep -q "playwright install" migration/compare.err 2>/dev/null; then
+      echo "[wp2cf] Chromium for Playwright is missing - installing it once"
+      ( (cd "$SKILL" && npx playwright install chromium) || npx playwright install chromium ) >> migration/compare.err 2>&1 || true
+      run_compare || { echo "[wp2cf] compare failed, see $WS/migration/compare.err"; tail -5 migration/compare.err >&2; }
+    else
+      echo "[wp2cf] compare failed, see $WS/migration/compare.err"; tail -5 migration/compare.err >&2
+    fi
+  fi
 fi
 
 PREVIEW=""

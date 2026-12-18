@@ -1,0 +1,20 @@
+# Local demo WordPress (not for production): bound to 127.0.0.1 only, throw-away demo passwords.
+# Usage: see README.md in this folder.
+services:
+  db:
+    image: mariadb:11
+    environment: {MARIADB_DATABASE: wp, MARIADB_USER: wp, MARIADB_PASSWORD: wp, MARIADB_ROOT_PASSWORD: root}
+  wordpress:
+    image: wordpress:latest
+    depends_on: [db]
+    ports: ["127.0.0.1:8089:80"]
+    environment: {WORDPRESS_DB_HOST: db, WORDPRESS_DB_USER: wp, WORDPRESS_DB_PASSWORD: wp, WORDPRESS_DB_NAME: wp}
+    volumes: [wpdata:/var/www/html]
+  cli:
+    image: wordpress:cli
+    depends_on: [wordpress]
+    user: "33:33"
+    volumes: [wpdata:/var/www/html]
+    environment: {WORDPRESS_DB_HOST: db, WORDPRESS_DB_USER: wp, WORDPRESS_DB_PASSWORD: wp, WORDPRESS_DB_NAME: wp}
+    entrypoint: ["wp"]
+volumes: {wpdata: {}}
