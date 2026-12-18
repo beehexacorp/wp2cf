@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- Fix: a sample run had no listing page when the REST API was blocked and the sitemaps listed no category/tag URLs
+  (syde.com: only `/` and one post). The listing now comes from the links of the homepage and the content page:
+  a category/tag/author archive first, else the posts page under a usual name (`/blog/`, `/news/`, …). The
+  `page/2/` last resort now also runs without REST (#6).
 - Fix: behind a proxy every run failed with "fetch failed": Node's fetch ignores `HTTPS_PROXY` / `HTTP_PROXY`.
   `run.sh` and `deploy.sh` now source `scripts/node-env.sh`, which sets `NODE_USE_ENV_PROXY=1` when a proxy is
   set (Node 22.21+; older Node gets a warning). `survey.mjs` run on its own says what to set (#12).

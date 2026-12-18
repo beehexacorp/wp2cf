@@ -54,6 +54,15 @@ test('hitting --max-pages is reported, not silent', async () => {
   assert.ok(json(ws, 'migration/crawl.json').truncated > 0);
 });
 
+test('sample finds a listing page from links when REST and taxonomy sitemaps are missing (syde.com, #6)', async () => {
+  // like syde.com: no REST API, sitemaps list posts/pages only → the listing must come from the homepage's links
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'wp2cf-crawl-'));
+  const result = await exportMock(ws, ['--sample']);
+  assert.equal(result.sample.length, 3, `3 sample pages, got ${result.sample.join(' , ')}`);
+  assert.equal(result.sample[2], '/blogs/');
+  assert.ok(fs.existsSync(path.join(ws, 'content/pages/blogs.html')));
+});
+
 test('Jetpack concatenated CSS/JS (/_static/??…) is saved under a static path (saucal.com, #5)', async () => {
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'wp2cf-crawl-'));
   await exportMock(ws);

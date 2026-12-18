@@ -104,8 +104,25 @@ if (!crawl) {
     const fromSitemap = (survey.sitemapPaths || []).filter((p) => p !== basePath && p.startsWith(basePath));
     const contentPicks = (content.length ? content : fromSitemap.filter((p) => !isListing(p))).slice(0, 2);
     const catLinks = terms.categories.map((c) => sitePath(c.link, origin, hosts)).filter(Boolean);
-    const listingPicks = (catLinks.length ? catLinks : fromSitemap.filter(isListing)).slice(0, 2);
-    if (!listingPicks.length && content.length) listingPicks.push(`${basePath}page/2/`);
+    let listingPicks = (catLinks.length ? catLinks : fromSitemap.filter(isListing)).slice(0, 2);
+    if (!listingPicks.length) {
+      // no REST terms and no taxonomy sitemap (syde.com: REST blocked, Yoast sitemaps for posts/pages only):
+      // take a listing linked from the homepage or the content page — a category/tag/author archive first,
+      // else the posts page under a usual name (/blog/, /news/, …)
+      const POSTS_PAGE = /^\/(blogs?|news|articles|insights|journal|posts|stories|updates|magazine)\/?$/i;
+      const linked = [];
+      for (const p of [basePath, contentPicks[0]].filter(Boolean)) {
+        let html = '';
+        try { const res = await get(new URL(encodeURI(p), origin).href, { tries: 2 }); if (res.ok) html = await res.text(); } catch {}
+        for (const m of html.matchAll(/href=["']([^"'#?]+)["']/g)) {
+          const l = sitePath(m[1].replace(/&amp;/g, '&'), origin, hosts);
+          if (l && l.startsWith(basePath) && l !== basePath && !assets.isAsset(l) && !SKIP.test(l)) linked.push(l.endsWith('/') || /\.\w+$/.test(l) ? l : `${l}/`);
+        }
+      }
+      const found = [...new Set(linked)].filter((l) => !contentPicks.includes(l));
+      listingPicks = [...found.filter(isListing), ...found.filter((l) => POSTS_PAGE.test(l.slice(basePath.length - 1)))].slice(0, 2);
+    }
+    if (!listingPicks.length && contentPicks.length) listingPicks.push(`${basePath}page/2/`);
     crawl.sample = { targets: [basePath, contentPicks[0], listingPicks[0]].filter(Boolean), references: [contentPicks[1], listingPicks[1]].filter(Boolean) };
     log(`sample: ${crawl.sample.targets.join(' , ')} (refs: ${crawl.sample.references.join(' , ') || 'none'})`);
     for (const p of [...crawl.sample.targets, ...crawl.sample.references]) enqueue(p);
