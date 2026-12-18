@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- Fix: `compare.mjs` no longer diffs a page whose height ran away on one side (>10× the other and >32000 px, e.g. Salient
+  masonry on the live mobile page: 7,139,205 px). It is reported as `unreliable` and left out of the average.
+- Fix: `compare.mjs` waits (max 16 s) until Perfmatters-delayed stylesheets (`link[data-pmdelayedstyle]`) have their `href` before
+  screenshotting, so a not-yet-styled page is no longer diffed as a real regression (cudedesign.co.uk: 18.9 % on `/`).
 - Fix: one theme shell per page when header/footer carried page-specific noise (outerboxdesign.com: 3 pages → 3 shells).
   `normalize()` now drops WP Rocket `data-rocket-location-hash`, folds Gravity Forms `gf_browser_*` to one value, turns a
   `<form action>` equal to the page's own path (or `""`) into a placeholder that `Page.astro` fills with the current
