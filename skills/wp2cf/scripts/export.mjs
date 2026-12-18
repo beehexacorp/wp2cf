@@ -8,8 +8,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as cheerio from 'cheerio';
-import { args, get, getJSON, log, readJSON, writeJSON, writeFile, workspace, sitePath, queryPath, relativize, frontmatter, hash, pool } from '../lib/util.mjs';
-import { Assets } from '../lib/assets.mjs';
+import { args, basePathOf, get, getJSON, log, readJSON, writeJSON, writeFile, workspace, sitePath, queryPath, relativize, frontmatter, hash, pool } from '../lib/util.mjs';
+import { Assets, MAX_FILE } from '../lib/assets.mjs';
 
 const a = args();
 if (!a.out) { console.error('usage: export.mjs --out <dir>'); process.exit(2); }
@@ -21,7 +21,7 @@ const CONC = Number(a.concurrency || 6);
 const SAMPLE = !!a.sample;
 const { origin } = survey;
 const hosts = new Set(survey.hosts);
-const basePath = (new URL(survey.input.startsWith('http') ? survey.input : `https://${survey.input}`).pathname.replace(/[^/]*$/, '')) || '/';
+const basePath = basePathOf(survey.home || survey.input);
 const assets = new Assets({ origin, hosts, publicDir: ws.public, concurrency: 8, basePath });
 
 // ---------- 1. REST metadata ----------
@@ -167,7 +167,8 @@ log(`crawl: ${pagePaths.length} pages (${Object.keys(crawl.queries || {}).length
 const shells = {};     // id -> {before, after, sample}
 const fragments = {};  // id -> html
 const DROP_SCRIPT = /wp-emoji|emoji-release|comment-reply|contact-form-7|wpcf7|recaptcha|grecaptcha|hcaptcha|turnstile|admin-bar|stats\.wp\.com|akismet|wpforms|gravityforms|gform|ninja-forms|fluentform|wp-api-fetch|wp\.apiFetch\.nonce|wpApiSettings|speculationrules|jetpack-stats|_stq\b/i;
-const NAV_STATE = /\b(current-menu-item|current_page_item|current-menu-ancestor|current-menu-parent|current_page_parent|current_page_ancestor|current-cat|current-post-ancestor)\b/g;
+// WordPress "where am I" state classes (menus, page lists, category lists) — differ per page, never part of the shell
+const NAV_STATE_CLASS = /^(current[-_](menu|page|post|cat|category|tag)[-_a-z]*|aria-current)$/;
 const SEO_SEL = 'head title, head meta[name=description], head meta[name=robots], head meta[name^="twitter:"], head meta[property^="og:"], head meta[property^="article:"], head link[rel=canonical], head link[rel=alternate][hreflang], head link[rel=prev], head link[rel=next], script[type="application/ld+json"]';
 const HEAD_KEEP = 'link[rel=stylesheet], link[rel=preload], link[rel=preconnect], link[rel=dns-prefetch], link[rel=icon], link[rel="shortcut icon"], link[rel=apple-touch-icon], link[rel=modulepreload], style, script, noscript, meta[name=viewport], meta[name=theme-color], meta[name="google-site-verification"], meta[name="facebook-domain-verification"]';
 // query-string URLs → where they live on the static site (own page, base page, or redirect target)
@@ -177,7 +178,7 @@ for (const [to, from] of Object.entries(queryOld)) queryTarget.set(from, to);
 for (const [from, b] of Object.entries(crawl.aliases || {})) queryTarget.set(from, b);
 for (const [from, to] of crawl.redirects) if (from.includes('?') && to.startsWith('/')) queryTarget.set(from, to);
 const resolveQuery = (from) => { let t = queryTarget.get(from); if (t && t.includes('?')) t = queryTarget.get(t); return t && !t.includes('?') ? t : null; };
-const readRaw = (p) => fs.readFileSync(path.join(ws.raw, crawl.pages[p]), 'utf8');
+const readRaw = (p) => assets.rewriteConcat(fs.readFileSync(path.join(ws.raw, crawl.pages[p]), 'utf8'), new URL(encodeURI(queryOld[p] || p), origin).href);
 const textOf = (h) => cheerio.load(h || '').text().replace(/\s+/g, ' ').trim();
 const escHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -227,26 +228,93 @@ function prepare(p) {
     const id = keep(el); if (id) foot.push(id);
     $(el).remove();
   });
+  // <noscript> that only holds stylesheet links (WP Rocket/Bricks async-CSS fallback): the same sheets are already foot
+  // fragments, and the list differs per page, so it would split the shell
+  $('body noscript').each((_, el) => { if (/^\s*(<link\b[^>]*>\s*)+$/i.test($(el).text() || $(el).html() || '')) $(el).remove(); });
   const m = meta.get(p);
   const pageTitle = (m ? textOf(m.title?.rendered) : '') || $('h1').first().text().trim() || '';
-  return { $, seo, title, head, foot, forms, pageTitle, bodyClass: ($('body').attr('class') || '').replace(/\s+/g, ' ').trim(), lang: $('html').attr('lang') };
+  return { $, seo, title, head, foot, forms, pageTitle, pagePath: [p, queryOld[p]], bodyClass: ($('body').attr('class') || '').replace(/\s+/g, ' ').trim(), lang: $('html').attr('lang'), htmlAttrs: attrsOf($, 'html'), bodyAttrs: attrsOf($, 'body', ['class']) };
+}
+
+/** All attributes of <html>/<body> (dir="rtl", class="no-js", data-theme…) as an object; undefined when none. */
+function attrsOf($, sel, skip = []) {
+  const a = { ...($(sel).attr() || {}) };
+  for (const k of skip) delete a[k];
+  if (a.class) a.class = a.class.replace(/\s+/g, ' ').trim();
+  return Object.keys(a).length ? a : undefined;
+}
+
+// Class tokens naming the page being rendered (body_class/post_class/term/author archives): zeroed in the shell.
+const PAGE_ID_CLASS = /^(postid|page-id|parent-pageid|post|term|category|tag|author|attachmentid|attachment-id|cat|taxonomy-id|archive-id)-\d+$/;
+// Stable numeric ids of theme/menu/widget items: identical on every page, only ignored when comparing pages.
+const ITEM_ID_CLASS = /^(menu-item|page-item|cat-item|tag-item|comment|wp-image|wp-att|widget|elementor-element|elementor|elementor-column)-\d+$/;
+// Page-state classes that only exist on some pages (never in the shell, nor in comparisons)
+const STATE_CLASS = /^(logged-in|admin-bar|customize-support|no-customize-support|wp-singular|paged|paged-\d+|single-paged-\d+|page-paged-\d+|archive-paged-\d+|search-results|search-no-results|error404|hentry|status-[a-z]+|sticky)$/;
+
+/** Normalize one class="…" value. mode 'shell': only page-specific tokens zeroed. mode 'compare': also item ids and state. */
+function normClass(c, mode = 'shell') {
+  const out = [];
+  for (const t of c.split(/\s+/).filter(Boolean)) {
+    if (NAV_STATE_CLASS.test(t)) continue;
+    if (mode === 'compare' && STATE_CLASS.test(t)) continue;
+    if (PAGE_ID_CLASS.test(t)) out.push(t.replace(/\d+$/, '0'));
+    else if (mode === 'compare' && ITEM_ID_CLASS.test(t)) out.push(t.replace(/\d+$/, '0'));
+    else out.push(t);
+  }
+  return out.join(' ');
+}
+
+// Placeholder for "this page's own path" in a form action; Page.astro swaps in the current permalink.
+const SELF_ACTION = '/__wp2cf-self__';
+// pagePath: the exported path, or [path, original ?query URL] for pages that came from a query alias
+const isOwnPath = (v, pagePath) => v === '' || [].concat(pagePath).some((x) => { x = x && x.replace(/^https?:\/\/[^/]+/, ''); return x && (v === x || v === x.replace(/\/$/, '') || (/^[?#&]/.test(v.slice(x.length)) && v.startsWith(x))); });
+
+/** Undo WP Rocket LazyLoad: <img src="data:image/svg+xml…" data-lazy-src="X"><noscript><img src="X"></noscript> → <img src="X">.
+ *  Pages WP Rocket has not optimized yet carry the plain <img>, so both must hash the same. */
+function unlazy(html) {
+  return html.replace(/<img\b[^>]*\sdata-lazy-src\s*=[^>]*>(\s*<noscript>[\s\S]*?<\/noscript>)?/gi, (whole) => {
+    const tag = whole.slice(0, whole.indexOf('>') + 1); // the placeholder <img>; its <noscript> twin is dropped
+    const val = (n) => { const m = tag.match(new RegExp(`\\sdata-lazy-${n}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i')); return m && (m[1] ?? m[2]); };
+    const src = val('src');
+    if (!src) return whole;
+    // swap values in place so the attribute order matches a page WP Rocket never touched
+    let t = tag.replace(/\ssrc\s*=\s*("[^"]*"|'[^']*')/i, ` src="${src}"`);
+    for (const n of ['srcset', 'sizes']) { const v = val(n); if (v) t = t.replace(new RegExp(`\\s${n}\\s*=\\s*("[^"]*"|'[^']*')`, 'i'), ` ${n}="${v}"`); }
+    return t.replace(/\sdata-lazy-(src|srcset|sizes)\s*=\s*("[^"]*"|'[^']*')/gi, '');
+  });
 }
 
 /** Remove page-specific noise so the same theme chrome hashes the same on every page. */
-function normalize(html, title) {
-  let out = relativize(html, hosts).replace(NAV_STATE, '').replace(/\s+aria-current="page"/g, '')
-    .replace(/class="([^"]*)"/g, (_, c) => `class="${c.replace(/\s+/g, ' ').trim()}"`)
-    .replace(/\b(postid|page-id|post|term|category-id|tag-id|author-id)-\d+\b/g, '$1-0');
+function normalize(html, title, mode = 'shell', pagePath = '') {
+  let n = 0;
+  let out = unlazy(relativize(html, hosts)).replace(/\s+aria-current="page"/g, '')
+    .replace(/\s+data-rocket-location-hash="[^"]*"/g, '')                  // WP Rocket: only on pages it has processed
+    .replace(/\bid="brxe-[0-9a-f]{6}"/g, () => `id="brxe-${n++}"`)                // Bricks: random per-render element ids, never targeted by saved CSS/JS
+    .replace(/\bgf_browser_\w+/g, 'gf_browser_chrome')                      // Gravity Forms: class follows the crawler's UA/page
+    .replace(/class="([^"]*)"/g, (_, c) => `class="${normClass(c, mode)}"`);
+  if (pagePath) // <form action> pointing at the page itself (Gravity Forms in header/footer): same chrome on every page
+    out = out.replace(/<form\b[^>]*>/gi, (tag) => /data-wp2cf-form="search"/.test(tag) ? tag // a search form's action is the search endpoint, not the page
+      : tag.replace(/(\saction=)"([^"]*)"/i, (m, a, v) => isOwnPath(v, pagePath) ? `${a}"${SELF_ACTION}"` : m));
+  if (mode === 'shell') out = out.replace(/>\s+</g, (w) => (w.includes('\n') ? '>\n<' : '> <')).trimEnd(); // whitespace left where per-page nodes were removed
   if (title && title.length > 3) {
+    // a menu link to this very page often has the page title as its text: that is chrome, not the title slot
+    const kept = [];
+    if (pagePath) out = out.replace(/(<a\b[^>]*?\shref=")([^"#?]*)("[^>]*>)([^<>]+)(?=<\/a>)/gi, (m, a, h, b, t) => (t === title || t === escHtml(title)) && isOwnPath(h, pagePath) ? `${a}${h}${b}@@WP2CF-KEEP${kept.push(t) - 1}@@` : m);
     for (const v of new Set([title, escHtml(title), escHtml(title).replace(/"/g, '&quot;'), title.replace(/'/g, '&#8217;').replace(/–/g, '&#8211;'), escHtml(title).replace(/'/g, '&#8217;').replace(/–/g, '&#8211;')]))
       out = out.split(`>${v}<`).join('><!--WP2CF-TITLE--><');
+    out = out.replace(/@@WP2CF-KEEP(\d+)@@/g, (_, i) => kept[i]);
   }
   return out;
 }
 
 const elKids = ($, el) => $(el).children().toArray();
 const ownText = ($, el) => $(el).contents().toArray().filter((n) => n.type === 'text').map((n) => n.data).join('').replace(/\s+/g, ' ').trim();
-const attrs = (el, title) => normalize(JSON.stringify(el.attribs || {}), title);
+const attrs = (el, title, pagePath = '') => {
+  const a = { ...(el.attribs || {}) };
+  if (typeof a.class === 'string') a.class = normClass(a.class, 'compare');
+  if (el.name === 'form' && a['data-wp2cf-form'] !== 'search' && typeof a.action === 'string' && isOwnPath(a.action, pagePath)) a.action = SELF_ACTION;
+  return normalize(JSON.stringify(a), title, 'compare');
+};
 
 /** Element signature used to align children across pages: tag#id.firstClass (ids/numbers normalized). */
 const sig = (el) => `${el.tagName}#${(el.attribs?.id || '').replace(/\d+/g, '0')}.${(el.attribs?.class || '').trim().split(/\s+/)[0].replace(/\d+/g, '0')}`;
@@ -271,9 +339,9 @@ function align(ca, cb) {
  *  (they just produce a shell variant); a node with no alignable children counts as one difference. */
 function diffPaths(A, a, B, b, pth, out) {
   const html = (S, el) => (el.tagName === 'body' ? S.$(el).html() : S.$.html(el)) || '';
-  if (normalize(html(A, a), A.pageTitle) === normalize(html(B, b), B.pageTitle)) return;
+  if (normalize(html(A, a), A.pageTitle, 'compare', A.pagePath) === normalize(html(B, b), B.pageTitle, 'compare', B.pagePath)) return;
   const top = pth.length === 0; // <body>: its class is stored per page, so don't let it count as a difference
-  if (!top && (ownText(A.$, a) !== ownText(B.$, b) || attrs(a, A.pageTitle) !== attrs(b, B.pageTitle))) { out.push(pth); return; }
+  if (!top && (ownText(A.$, a) !== ownText(B.$, b) || attrs(a, A.pageTitle, A.pagePath) !== attrs(b, B.pageTitle, B.pagePath))) { out.push(pth); return; }
   const ca = elKids(A.$, a), cb = elKids(B.$, b);
   const pairs = align(ca, cb);
   if (!pairs.length) { out.push(pth); return; }
@@ -332,7 +400,7 @@ for (const [k, ps] of groups) {
     } else {
       body = $.html(node);
       $(node).replaceWith('<!--WP2CF-CONTENT-->');
-      const [before, after = ''] = normalize($('body').html() || '', P.pageTitle).split('<!--WP2CF-CONTENT-->');
+      const [before, after = ''] = normalize($('body').html() || '', P.pageTitle, 'shell', P.pagePath).split('<!--WP2CF-CONTENT-->');
       shellId = hash(before + after);
       if (!shells[shellId]) { shells[shellId] = { before, after, sample: p }; assets.collect(before + after); }
     }
@@ -388,6 +456,8 @@ for (const [p, c] of pages) {
     queryAliases: aliasesByBase[p],
     lang: c.lang,
     bodyClass: c.bodyClass,
+    htmlAttrs: c.htmlAttrs,
+    bodyAttrs: c.bodyAttrs,
     shell: c.shellId ?? undefined,
     head: c.head,
     foot: c.foot,
@@ -408,6 +478,29 @@ writeJSON(path.join(ws.root, 'migration/failures.json'), crawl.failures);
 log(`downloading assets (${assets.queue.size} queued)…`);
 await assets.flush();
 writeJSON(path.join(ws.root, 'migration/assets.json'), { summary: assets.summary(), problems: assets.problems() });
+
+// ---------- 5b. Root files (robots.txt, favicon, ads.txt, …) ----------
+// These live at the site root and are usually not linked from any page, so the asset collector never sees them.
+// Losing robots.txt at go-live drops the owner's crawl rules; /favicon.ico is requested directly by browsers.
+const rootFiles = [];
+async function copyRoot(p, transform) {
+  const dest = path.join(ws.public, p.replace(/^\//, ''));
+  if (fs.existsSync(dest)) { rootFiles.push(p); return; } // keep a file the agent added by hand
+  try {
+    const res = await get(new URL(p, origin).href, { tries: 2 });
+    if (!res.ok) return;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > MAX_FILE) return;
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, transform ? transform(buf.toString('utf8')) : buf);
+    rootFiles.push(p);
+  } catch { /* leave it out if the old site does not serve it */ }
+}
+// robots.txt: keep the crawl rules, repoint any Sitemap: lines at the new single sitemap on the same host.
+await copyRoot('/robots.txt', (txt) =>
+  `${txt.replace(/^sitemap:\s*\S+\s*$/gim, '').replace(/\n{3,}/g, '\n\n').trimEnd()}\nSitemap: ${origin}/sitemap.xml\n`);
+for (const p of ['/favicon.ico', '/ads.txt', '/app-ads.txt', '/.well-known/security.txt']) await copyRoot(p);
+
 const count = (f) => index.reduce((o, i) => ((o[f(i)] = (o[f(i)] || 0) + 1), o), {});
 const result = {
   pages: pages.size, kinds: count((i) => i.kind), templates: groups.size,
@@ -418,6 +511,7 @@ const result = {
   restItemsNotCrawled: crawl.sample ? 0 : [...meta.keys()].filter((p) => !pages.has(p)).length,
   sample: crawl.sample ? crawl.sample.targets : undefined,
   assets: assets.summary(), pagesWithForms: index.filter((i) => i.forms).length,
+  rootFiles,
 };
 writeJSON(path.join(ws.root, 'migration/export.json'), result);
 console.log(JSON.stringify(result, null, 2));

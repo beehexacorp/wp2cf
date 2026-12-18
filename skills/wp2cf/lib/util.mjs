@@ -62,6 +62,14 @@ export async function getText(url) {
   return { ok: res.ok, status: res.status, url: res.url, text: res.ok ? await res.text() : '' };
 }
 
+/** Why a fetched page is a bot-challenge interstitial (Cloudflare Turnstile & co.), else null. */
+export function challengePage({ headers = {}, title = '', html = '' } = {}) {
+  if (String(headers['cf-mitigated'] || '').toLowerCase() === 'challenge') return 'cf-mitigated=challenge';
+  if (/just a moment|performing security verification|attention required/i.test(title)) return `challenge page "${String(title).slice(0, 60)}"`;
+  if (/challenges\.cloudflare\.com\/turnstile|_cf_chl_opt|cdn-cgi\/challenge-platform/i.test(html)) return 'challenge markup';
+  return null;
+}
+
 /** Run fn over items with a concurrency limit. */
 export async function pool(items, limit, fn) {
   const out = new Array(items.length);
@@ -159,6 +167,13 @@ export function hash(s) {
   return h.toString(36);
 }
 
+/** Base path for a site or subdirectory URL (e.g. https://example.com/blog -> /blog/). */
+export function basePathOf(input) {
+  const { pathname } = new URL(input.startsWith('http') ? input : `https://${input}`);
+  const clean = pathname.replace(/\/[^/]*\.[^/]+$/, '/');
+  return (clean.endsWith('/') ? clean : `${clean}/`) || '/';
+}
+
 /** Workspace layout for one migration. */
 export function workspace(dir) {
   return {
@@ -170,4 +185,17 @@ export function workspace(dir) {
     data: path.join(dir, 'content/_data'),
     public: path.join(dir, 'public'),
   };
+}
+
+// File references in CSS: url(...) and @import. Skips data: URIs (including any url(#id)
+// nested inside inline SVG) and fragment-only refs (#id / %23id), which are never files.
+export function cssRefs(css) {
+  const out = [];
+  const stripped = css.replace(/url\(\s*(['"]?)data:[\s\S]*?\1\s*\)/gi, 'url()');
+  for (const m of stripped.matchAll(/url\(\s*(['"]?)([^'")]+)\1\s*\)|@import\s+(['"])([^'"]+)\3/gi)) {
+    const u = (m[2] || m[4] || '').trim();
+    if (!u || /^data:/i.test(u) || u.startsWith('#') || /^%23/i.test(u)) continue;
+    out.push(u);
+  }
+  return out;
 }

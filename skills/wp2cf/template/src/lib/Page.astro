@@ -6,7 +6,7 @@ const { it } = Astro.props;
 const shell = (it.shell && shells[it.shell]) || defaultShell;
 const preview = import.meta.env.PUBLIC_PREVIEW === '1';
 const escTitle = (it.title ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const fill = (h: string) => markCurrent(h, it.permalink).split('<!--WP2CF-TITLE-->').join(escTitle);
+const fill = (h: string) => markCurrent(h, it.permalink).split('<!--WP2CF-TITLE-->').join(escTitle).split('/__wp2cf-self__').join(it.permalink);
 const html = fill(shell.before) + it.body + fill(shell.after);
 // Old query URLs of this page (/blogs/?query-9-page=2, /?p=12): a static host serves this page for them,
 // so send the visitor to where that content lives now. Keys = content params only, sorted (see util.mjs).
@@ -15,7 +15,7 @@ const aliasScript = it.queryAliases && Object.keys(it.queryAliases).length
   : '';
 ---
 <!doctype html>
-<html lang={it.lang || site.lang}>
+<html {...it.htmlAttrs} lang={it.lang || site.lang}>
 <head>
 <meta charset="utf-8" />
 {aliasScript && <Fragment set:html={aliasScript} />}
@@ -23,7 +23,7 @@ const aliasScript = it.queryAliases && Object.keys(it.queryAliases).length
 <Fragment set:html={it.seo || `<title>${it.title ?? site.name}</title>`} />
 <Fragment set:html={frag(it.head)} />
 </head>
-<body class={it.bodyClass}>
+<body {...it.bodyAttrs} class={it.bodyClass}>
 <Fragment set:html={html} />
 <Fragment set:html={frag(it.foot)} />
 </body>

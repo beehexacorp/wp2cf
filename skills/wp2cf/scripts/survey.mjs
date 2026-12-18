@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Step 1 — survey a public WordPress site. Usage: survey.mjs <url> --out <workspace>
 // Writes migration/survey.json: REST availability, counts, post types, permalinks, theme/plugins, sitemaps, risks.
+import fs from 'node:fs';
 import * as cheerio from 'cheerio';
 import { args, get, getJSON, getText, log, writeJSON, workspace, siteHosts, sitePath, queryPath } from '../lib/util.mjs';
 
@@ -77,49 +78,149 @@ async function walk(u, depth = 0) {
 // every root: robots.txt may list only one sub-sitemap (e.g. pages) while wp-sitemap.xml / Yoast's index has the rest
 for (const s of smRoots) await walk(s);
 
-// Theme + plugin fingerprints
-const html = home.text;
-const uniq = (re) => [...new Set([...html.matchAll(re)].map((m) => m[1]))];
-const theme = uniq(/\/wp-content\/themes\/([^/'"]+)\//g);
-const plugins = uniq(/\/wp-content\/plugins\/([^/'"]+)\//g);
+// ---- Sample extra pages: some plugins only load assets/forms on subpages ----
+const KEY = /contact|lien-he|quiz|test|shop|cart|checkout|booking|form|survey|login|account/i;
 const bodyClass = $('body').attr('class') || '';
 const frontPageId = bodyClass.match(/\bpage-id-(\d+)\b/)?.[1] || null;
 
 let samplePost = null;
 if (rest) { try { const { data } = await getJSON(restUrl('/wp/v2/posts', 'per_page=1&_fields=link')); samplePost = data[0]?.link || null; } catch {} }
 
+const sampleUrls = new Map(); // url -> why
+const addSample = (u, why) => { if (u && sampleUrls.size < 8) { try { const x = new URL(u, origin); if (hosts.has(x.hostname) && x.href !== home.url) sampleUrls.set(x.href, why); } catch {} } };
+addSample(samplePost, 'recent-post');
+let pageLinks = [];
+if (rest) { try { const { data } = await getJSON(restUrl('/wp/v2/pages', 'per_page=100&_fields=link,slug')); pageLinks = data.map((d) => d.link); } catch {} }
+if (!pageLinks.length) pageLinks = [...sitemapUrls].filter((u) => u.split('/').filter(Boolean).length <= 2); // REST off → sitemap
+for (const l of pageLinks.filter((l) => KEY.test(l)).slice(0, 3)) addSample(l, 'keyword-page');
+if (!pageLinks.some((l) => KEY.test(l))) addSample(pageLinks[0], 'page');
+// one URL per custom post type (quiz, event, course, ...) found in the sitemap
+const cptSeen = new Set();
+const cptBases = new Set(types.filter((t) => !['post', 'page'].includes(t.slug)).flatMap((t) => [t.slug, t.rest_base]));
+for (const u of [...sitemapUrls]) { const seg = u.split('/').filter(Boolean)[0]; if (seg && cptBases.has(seg) && !cptSeen.has(seg)) { cptSeen.add(seg); addSample(u, `cpt:${seg}`); } }
+
+const pages = [{ url: home.url, why: 'home', text: home.text }];
+for (const [u, why] of sampleUrls) { const r = await getText(u); if (r.ok) pages.push({ url: r.url, why, text: r.text }); }
+
+// ---- Fingerprints across every sampled page ----
+const uniqAll = (re) => [...new Set(pages.flatMap((p) => [...p.text.matchAll(re)].map((m) => m[1].toLowerCase())))];
+const theme = [...new Set(pages.flatMap((p) => [...p.text.matchAll(/\/wp-content\/themes\/([^/'"]+)\//g)].map((m) => m[1])))];
+const plugins = uniqAll(/\/wp-content\/plugins\/([^/'"?]+)\//g);
+const namespaces = restRoot?.namespaces || [];
+const typeSlugs = types.map((t) => t.slug);
+const sitemapNames = [...sitemapFiles].map((u) => u.split('/').pop().toLowerCase());
+// single normalized signal list consumed by has()
+const signals = [...new Set([...plugins, ...namespaces.map((n) => n.toLowerCase()), ...typeSlugs.map((t) => t.toLowerCase()), ...sitemapNames])];
+const has = (...ps) => ps.some((p) => signals.some((x) => x.includes(p.toLowerCase())));
+const $$ = pages.map((p) => ({ ...p, $: cheerio.load(p.text) }));
+
+// Hidden dynamic endpoints: admin-ajax / custom REST routes referenced in scripts (not <link rel>)
+const scriptText = (d) => d.$('script').map((_, el) => (d.$(el).attr('src') || '') + ' ' + d.$(el).html()).get().join('\n');
+const ajaxPages = $$.filter((d) => /admin-ajax\.php/.test(scriptText(d))).map((d) => d.url);
+// who references it: handle of the localized-vars script (<id>-js-extra) or script src, plus any action names near it
+const ajaxSources = new Set(), ajaxActions = new Set();
+for (const d of $$) d.$('script').each((_, el) => {
+  const src = d.$(el).attr('src') || '', body = d.$(el).html() || '', id = d.$(el).attr('id') || '';
+  if (!/admin-ajax\.php/.test(src + body)) return;
+  const plug = (src + body).match(/\/wp-content\/(?:plugins|themes)\/([^/'"?\\]+)\//)?.[1];
+  ajaxSources.add(plug || id.replace(/-js(-extra|-before|-after)?$/, '') || 'inline');
+  for (const m of body.matchAll(/["']?action["']?\s*[:=]\s*["']([\w-]+)["']|[?&]action=([\w-]+)/g)) ajaxActions.add(m[1] || m[2]);
+});
+const restPostRoutes = [...new Set($$.flatMap((d) => [...scriptText(d).matchAll(/\/wp-json\/((?!wp\/v2|oembed)[\w.-]+\/v\d+[^"'\s\\)]*)/g)].map((m) => m[1].split('/').slice(0, 2).join('/'))))];
+
+// ---- External embeds: third-party forms/schedulers that render in the browser (no <form> in the raw HTML) ----
+// Generic rule: any off-origin script / iframe / <form action> is a candidate. providers.json only names it (and filters noise).
+const providerDb = JSON.parse(fs.readFileSync(new URL('./providers.json', import.meta.url), 'utf8'));
+const hostIn = (h, list) => list.some((x) => h === x || h.endsWith('.' + x));
+const providerOf = (h) => providerDb.providers.find((p) => hostIn(h, p.hosts));
+const externalHost = (d, u) => { try { const x = new URL(u, d.url); return /^https?:$/.test(x.protocol) && !hosts.has(x.hostname) ? x.hostname.toLowerCase() : null; } catch { return null; } };
+const isSearchForm = (d, f) => /search/i.test(d.$(f).attr('role') + d.$(f).attr('class') + d.$(f).attr('action'));
+const embedMap = new Map();
+const noteEmbed = (d, provider, kind, via, host) => {
+  const k = `${provider || ''}|${via}|${provider ? '' : host}`;
+  const e = embedMap.get(k) || { provider, kind, via, hosts: new Set(), pages: new Set() };
+  if (host) e.hosts.add(host);
+  e.pages.add(new URL(d.url).pathname);
+  embedMap.set(k, e);
+};
+for (const d of $$) {
+  for (const [sel, attr, via] of [['script[src]', 'src', 'script'], ['iframe[src]', 'src', 'iframe'], ['form[action]', 'action', 'form-action']]) {
+    d.$(sel).each((_, el) => {
+      if (via === 'form-action' && isSearchForm(d, el)) return;
+      const h = externalHost(d, d.$(el).attr(attr));
+      if (!h || hostIn(h, providerDb.ignore)) return;
+      const p = providerOf(h);
+      noteEmbed(d, p?.name || null, p?.kind || 'unknown', via, h);
+    });
+  }
+  const code = scriptText(d);
+  for (const p of providerDb.providers) {
+    if (p.patterns?.some((re) => new RegExp(re).test(code))) noteEmbed(d, p.name, p.kind, 'inline', null);
+    if (p.selectors?.some((sel) => { try { return d.$(sel).length; } catch { return 0; } })) noteEmbed(d, p.name, p.kind, 'selector', null);
+  }
+}
+const externalEmbeds = [...embedMap.values()].map((e) => ({ provider: e.provider, kind: e.kind, via: e.via, hosts: [...e.hosts].sort(), pages: [...e.pages].sort() }))
+  .sort((x, y) => (x.provider || '~').localeCompare(y.provider || '~') || x.via.localeCompare(y.via));
+const knownEmbeds = [...new Set(externalEmbeds.filter((e) => e.provider).map((e) => e.provider))];
+// unclassified <script> hosts are mostly trackers/widgets: kept in survey.json only; iframes and form actions are likely user-facing
+const unclassifiedEmbeds = [...new Set(externalEmbeds.filter((e) => !e.provider && e.via !== 'script').flatMap((e) => e.hosts))].sort();
+
 const risks = [];
-if (!rest) risks.push('REST API disabled/blocked → fallback: crawl sitemap HTML (less metadata).');
-const has = (p) => plugins.some((x) => x.includes(p));
-if (has('woocommerce') || types.some((t) => t.slug === 'product')) risks.push('WooCommerce: cart/checkout/account cannot run on a static site. Catalog pages can be migrated; selling needs another platform.');
-for (const [p, n] of [['contact-form-7', 'Contact Form 7'], ['wpforms', 'WPForms'], ['gravityforms', 'Gravity Forms'], ['ninja-forms', 'Ninja Forms'], ['fluentform', 'Fluent Forms'], ['elementor-pro', 'Elementor Pro forms']])
-  if (has(p)) risks.push(`${n}: forms need a replacement endpoint (Worker / form service).`);
-if ($('form').filter((_, f) => !/search/i.test($(f).attr('role') + $(f).attr('class') + $(f).attr('action'))).length) risks.push('Homepage has a non-search <form> → needs a replacement.');
-if ($('form[role=search], form.search-form, input[name=s]').length) risks.push('Site search (?s=) will not work statically → replaced by client-side search or removed.');
-if (has('wpml') || has('polylang') || has('translatepress')) risks.push('Multilingual plugin detected → verify language URL prefixes and hreflang.');
-if (has('elementor')) risks.push('Elementor: per-page CSS + frontend JS are carried over; check sliders/popups/animations visually.');
-if (has('revslider') || has('LayerSlider')) risks.push('Slider plugin: JS-driven, check visually.');
+const risk = (m) => { if (!risks.includes(m)) risks.push(m); };
+if (!rest) risk('REST API disabled/blocked → fallback: crawl sitemap HTML (less metadata).');
+if (has('woocommerce', 'wc/', 'wc-') || typeSlugs.includes('product')) risk('WooCommerce: cart/checkout/account cannot run on a static site. Catalog pages can be migrated; selling needs another platform.');
+if (has('edd/', 'easy-digital-downloads') || typeSlugs.includes('download')) risk('Easy Digital Downloads: purchase/download flow cannot run on a static site.');
+for (const [ps, n] of [
+  [['contact-form-7', 'wpcf7'], 'Contact Form 7'], [['wpforms'], 'WPForms'], [['gravityforms', 'gf/'], 'Gravity Forms'], [['ninja-forms', 'ninja_forms'], 'Ninja Forms'],
+  [['fluentform', 'fluent-form'], 'Fluent Forms'], [['elementor-pro'], 'Elementor Pro forms'], [['formidable', 'frm/'], 'Formidable Forms'], [['forminator'], 'Forminator'],
+  [['everest-forms', 'everest_form'], 'Everest Forms'], [['jetform'], 'JetFormBuilder'], [['happyforms'], 'Happy Forms'],
+]) if (has(...ps)) risk(`${n}: forms need a replacement endpoint (Worker / form service).`);
+if (has('quiz-survey-master', 'quiz-master-next', 'qsm', 'qsm_quiz')) risk('Quiz Survey Master: quizzes submit via admin-ajax.php and will break statically → rebuild as client JS + Worker endpoint, or remove.');
+if (has('learnpress', 'lp_course', 'ldlms', 'sfwd-', 'learndash', 'tutor', 'lifterlms')) risk('LMS plugin: enrolment/progress/quizzes are server-side and cannot run statically.');
+if (has('tribe_events', 'the-events-calendar', 'tribe/')) risk('Events calendar: dynamic views/ticketing need a replacement; static event pages only.');
+if (has('wp-rocket', 'siteground-optimizer', 'w3-total-cache', 'litespeed', 'autoptimize', 'wp-super-cache')) risk('Cache/optimizer plugin: minified/combined bundles may hide other plugins; output is already optimized — verify asset URLs resolve after rewrite.');
+if (has('redirection', 'safe-redirect-manager')) risk('Redirect plugin: export its rules into Cloudflare redirects (_redirects) or they are lost.');
+const localForms = (d) => d.$('form').filter((_, f) => !isSearchForm(d, f) && !externalHost(d, d.$(f).attr('action') || ''));
+if ($$.some((d) => localForms(d).length)) risk(`Non-search <form> found (${$$.filter((d) => localForms(d).length).map((d) => new URL(d.url).pathname).join(', ')}) → needs a replacement.`);
+if (knownEmbeds.length || unclassifiedEmbeds.length) risk(`External embeds (${[...knownEmbeds, ...unclassifiedEmbeds.map((h) => `unclassified: ${h}`)].join(', ')}) render in the browser or post to a third party, so they keep working on a static site; list them for the go-live "re-test forms" step. Embeds that need their calling <script> in place may break if body scripts are moved (#47).`);
+if ($$.some((d) => d.$('form[role=search], form.search-form, input[name=s]').length)) risk('Site search (?s=) will not work statically → replaced by client-side search or removed.');
+if ($$.some((d) => d.$('#respond, form#commentform, form[action*="wp-comments-post"]').length)) risk('Comment form found → new comments cannot be posted statically (existing ones kept as HTML).');
+if (has('wpml', 'polylang', 'translatepress')) risk('Multilingual plugin detected → verify language URL prefixes and hreflang.');
+if (has('elementor')) risk('Elementor: per-page CSS + frontend JS are carried over; check sliders/popups/animations visually.');
+if (has('js_composer')) risk('WPBakery (js_composer): check stretched rows, waypoints animations and tabs visually; vc_grid loads its items via admin-ajax.php and cannot work statically.');
+if (has('revslider', 'layerslider')) risk('Slider plugin: JS-driven, check visually.');
+if (ajaxPages.length) risk(`admin-ajax.php referenced in scripts on ${ajaxPages.length} sampled page(s) (from: ${[...ajaxSources].join(', ') || 'unknown'}${ajaxActions.size ? `; actions: ${[...ajaxActions].join(', ')}` : ''}) → AJAX calls will fail statically; most are unused boilerplate (ajaxurl vars), but check any feature on that list (forms, search, load-more, carts).`);
+if (restPostRoutes.length) risk(`Custom REST routes referenced in scripts (${restPostRoutes.join(', ')}) → dynamic calls will fail statically.`);
 if (typeof counts.comments === 'number' && counts.comments > 0) risks.push(`${counts.comments} public comments: kept as static HTML; new comments disabled.`);
 if (typeof counts.media === 'number' && counts.media > 15000) risks.push('Very large media library: Workers static assets max ~20k files per version — may need R2 for uploads.');
 
 const survey = {
-  input, origin, hosts: [...hosts], surveyedAt: new Date().toISOString(),
+  input, home: home.url, origin, hosts: [...hosts], surveyedAt: new Date().toISOString(),
   name: restRoot?.name || $('meta[property="og:site_name"]').attr('content') || $('title').text().trim(),
   description: restRoot?.description || '',
   lang: $('html').attr('lang') || 'en',
   generator: $('meta[name=generator]').attr('content') || null,
-  isWordPress: !!(rest || /wp-content|wp-includes/.test(html)),
-  rest, namespaces: restRoot?.namespaces || [],
+  isWordPress: !!(rest || /wp-content|wp-includes/.test(home.text)),
+  rest, namespaces,
   seoPlugin: (restRoot?.namespaces || []).find((n) => /yoast|rankmath|aioseo|seopress/i.test(n)) || null,
   types, counts,
   frontPage: frontPageId ? { type: 'page', id: Number(frontPageId) } : { type: 'posts' },
   samplePost, permalinkHint: samplePost ? new URL(samplePost).pathname : null,
   theme, plugins,
+  pluginSignals: { assets: plugins, namespaces, postTypes: typeSlugs, sitemapFiles: sitemapNames },
+  sampledPages: pages.map((p) => ({ url: p.url, why: p.why })),
+  externalEmbeds,
+  dynamicEndpoints: { adminAjaxPages: ajaxPages, adminAjaxSources: [...ajaxSources], adminAjaxActions: [...ajaxActions], restRoutes: restPostRoutes },
   sitemap: { source: sitemapSource, sources: [...sitemapFiles], count: sitemapUrls.size },
   sitemapPaths: [...sitemapUrls].sort(),
   sitemapQueries: [...sitemapQueries].sort(),
   risks,
 };
 writeJSON(ws.survey, survey);
+if (!survey.isWordPress && !a['allow-non-wp']) {
+  console.error(`[wp2cf] ${origin} does not look like WordPress: no REST API and no wp-content/wp-includes in the homepage.\n` +
+    `wp2cf only migrates WordPress sites. If you are sure this is WordPress, re-run with --allow-non-wp.`);
+  process.exit(1);
+}
 log(`surveyed ${origin}: REST ${rest ? 'yes' : 'NO'}, ${JSON.stringify(counts)}, sitemap ${sitemapUrls.size} URLs, theme ${theme.join(',')}`);
 console.log(JSON.stringify({ ...survey, sitemapPaths: `(${sitemapUrls.size} paths)` }, null, 2));
