@@ -13,10 +13,13 @@ const POSTS = [1, 2, 3, 4, 5]; // 2 per listing page → /blogs/ has 3 pages
 const PER = 2;
 
 const page = (title, body, cls = 'page') => `<!doctype html><html lang="en" dir="rtl" class="no-js"><head><title>${title} – Mock</title>
-<link rel="stylesheet" href="/wp-content/themes/mock/style.css"></head>
+<link rel="stylesheet" href="/wp-content/themes/mock/style.css">
+<link rel='stylesheet' id='all-css-0' href='/_static/??/wp-content/themes/mock/a.css,/wp-content/themes/mock/b.css?m=1700000000' type='text/css' media='all' />
+<noscript><link rel='stylesheet' href='/_static/??/wp-content/themes/mock/a.css,/wp-content/themes/mock/b.css?m=1700000000' /></noscript></head>
 <body class="${cls}" data-theme="dark"><header class="site-header"><nav><ul><li class="menu-item"><a href="/">Home</a></li>
 <li class="menu-item"><a href="/blogs/">Blog</a></li><li class="menu-item"><a href="/about/">About</a></li></ul></nav></header>
-<main id="main" class="site-main">${body}</main><footer class="site-footer"><p>© Mock</p></footer></body></html>`;
+<main id="main" class="site-main">${body}</main><footer class="site-footer"><p>© Mock</p></footer>
+<script type="text/javascript" src="/_static/??-eJzLzEvOSU1RyCnNS1coKMovS8xR0FLITc0tTlRIKy1KTVHIycxLVcjNTEnNSwQA2vQNbA=="></script></body></html>`;
 
 function blogs(n) {
   const posts = POSTS.slice((n - 1) * PER, n * PER);
@@ -36,6 +39,13 @@ function route(u) {
     case '/page-sitemap.xml': return [200, 'application/xml', `<?xml version="1.0"?><urlset><url><loc>${u.origin}/about/</loc></url></urlset>`];
     case '/wp-sitemap.xml': return [200, 'application/xml', `<?xml version="1.0"?><urlset><url><loc>${u.origin}/orphan/</loc></url><url><loc>${u.origin}/post-1/</loc></url></urlset>`];
     case '/wp-content/themes/mock/style.css': return [200, 'text/css', 'body{font-family:sans-serif}'];
+    case '/wp-content/themes/mock/bg.png':
+    case '/logo.png': return [200, 'image/png', 'PNG'];
+    // Jetpack / Page Optimize concatenation (saucal.com, #5): the files to join are in the query string
+    case '/_static/':
+      if (u.search.startsWith('??/')) return [200, 'text/css', '.mock-a{color:red}\n.mock-b{background:url(/wp-content/themes/mock/bg.png)}'];
+      if (u.search.startsWith('??-eJ')) return [200, 'application/javascript', 'window.mockConcat=1;'];
+      return [404, 'text/html', page('Not found', '<h1>404</h1>', 'error404')];
     case '/':
       if (q.get('p') === '12') return [301, `${u.origin}/hello-world/`];
       return [200, 'text/html', page('Home', `<h1>Home</h1><p><a href="/about/?utm_source=news">About</a> <a href="/about/?page=2">About 2</a> <a href="/?p=12">Hello</a> <a href="/?s=x">search</a></p>`, 'home page')];

@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Fix: sites using Jetpack / Page Optimize CSS/JS concatenation (`/_static/??/a.css,b.css` or `/_static/??-eJz…`)
+  lost all that CSS/JS, because the file list is in the query string that a static host drops (saucal.com: pages
+  almost unstyled, 27.5% average visual difference). Each concatenated URL is now downloaded once to
+  `/_static/wp2cf-<hash>.css|js` and the `<link>` / `<script>` points there, `<noscript>` copies included
+  (saucal.com: 1.2%) (#5).
 - Fix: a site that is not WordPress no longer runs the whole pipeline. `survey.mjs` computed `isWordPress` but
   nothing read it, so a plain static site was surveyed, exported, built and (with credentials) deployed as a
   preview, exiting 0. Survey now stops with a clear message when there is no REST API and no `wp-content`/

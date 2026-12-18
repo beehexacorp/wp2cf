@@ -178,7 +178,7 @@ for (const [to, from] of Object.entries(queryOld)) queryTarget.set(from, to);
 for (const [from, b] of Object.entries(crawl.aliases || {})) queryTarget.set(from, b);
 for (const [from, to] of crawl.redirects) if (from.includes('?') && to.startsWith('/')) queryTarget.set(from, to);
 const resolveQuery = (from) => { let t = queryTarget.get(from); if (t && t.includes('?')) t = queryTarget.get(t); return t && !t.includes('?') ? t : null; };
-const readRaw = (p) => fs.readFileSync(path.join(ws.raw, crawl.pages[p]), 'utf8');
+const readRaw = (p) => assets.rewriteConcat(fs.readFileSync(path.join(ws.raw, crawl.pages[p]), 'utf8'), new URL(encodeURI(queryOld[p] || p), origin).href);
 const textOf = (h) => cheerio.load(h || '').text().replace(/\s+/g, ' ').trim();
 const escHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 

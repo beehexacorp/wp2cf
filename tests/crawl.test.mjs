@@ -53,3 +53,17 @@ test('hitting --max-pages is reported, not silent', async () => {
   assert.ok(result.crawlTruncated > 0);
   assert.ok(json(ws, 'migration/crawl.json').truncated > 0);
 });
+
+test('Jetpack concatenated CSS/JS (/_static/??…) is saved under a static path (saucal.com, #5)', async () => {
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'wp2cf-crawl-'));
+  await exportMock(ws);
+  const frags = read(ws, 'content/_data/fragments.json');
+  assert.doesNotMatch(frags, /_static\/\?\?/, 'no fragment still points at a query-string URL');
+  const css = frags.match(/\/_static\/wp2cf-[a-z0-9]+\.css/g), js = frags.match(/\/_static\/wp2cf-[a-z0-9]+\.js/g);
+  assert.ok(css && js, 'link and script rewritten to static files');
+  assert.equal(new Set(css).size, 1, 'same concat URL → one file (noscript copy included)');
+  assert.match(read(ws, `public${css[0]}`), /\.mock-b\{background:url\(\/wp-content\/themes\/mock\/bg\.png\)\}/);
+  assert.equal(read(ws, `public${js[0]}`), 'window.mockConcat=1;');
+  assert.ok(fs.existsSync(path.join(ws, 'public/wp-content/themes/mock/bg.png')), 'url() inside the concatenated CSS downloaded');
+  assert.deepEqual(json(ws, 'migration/assets.json').problems, []);
+});

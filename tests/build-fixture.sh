@@ -26,6 +26,9 @@ grep -q 'post-5' dist/blogs/query-9-page/3/index.html                       # la
 grep -q '"query-9-page=2":"/blogs/query-9-page/2/"' dist/blogs/index.html  # old ?query URL redirects
 grep -q '"p=12":"/hello-world/"' dist/index.html
 ! grep -q 'query-9-page' dist/sitemap.xml                                  # listing pages stay out of the sitemap
+ls dist/_static/wp2cf-*.css dist/_static/wp2cf-*.js > /dev/null               # Jetpack concat files served statically (#5)
+! grep -q '_static/??' dist/index.html
+node -e "const v=require('$WS2/migration/verify.json'); if (v.brokenSample.some(b=>b.target.startsWith('/_static'))) { console.error(v.brokenSample); process.exit(1) }"
 # verify must fail when a query page is missing (the 0.2.0 blind spot)
 rm -r dist/blogs/query-9-page/3
 ! node "$ROOT/skills/wp2cf/scripts/verify.mjs" --out "$WS2" > /dev/null

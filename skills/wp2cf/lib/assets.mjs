@@ -2,7 +2,7 @@
 // CSS is parsed for url()/@import and fetched recursively; absolute site URLs inside CSS are relativized.
 import fs from 'node:fs';
 import path from 'node:path';
-import { get, log, relativize, sitePath, pool, cssRefs } from './util.mjs';
+import { get, log, relativize, sitePath, pool, hash, cssRefs } from './util.mjs';
 
 const ASSET_EXT = /\.(jpe?g|png|gif|webp|avif|svg|ico|bmp|tiff?|css|js|mjs|json|map|woff2?|ttf|otf|eot|mp4|m4v|mov|webm|ogg|ogv|mp3|wav|m4a|flac|pdf|docx?|xlsx?|pptx?|zip|rar|7z|csv|txt|xml|gz|webmanifest|lottie|vtt|glb|gltf)$/i;
 export const MAX_FILE = 25 * 1024 * 1024; // Workers static assets per-file limit
@@ -12,6 +12,27 @@ export class Assets {
     Object.assign(this, { origin, hosts, publicDir, concurrency, basePath });
     this.seen = new Map(); // path -> status ('ok' | 'missing' | 'too-large' | 'error')
     this.queue = new Set();
+    this.sources = new Map(); // static path -> URL to download it from, when they differ (concatenated files)
+  }
+
+  /** Jetpack / Page Optimize concatenation (#5): <link href="/_static/??/a.css,/b.css?m=1"> or "/_static/??-eJz…".
+   *  The files to join are in the query string, which a static host drops, so the page loses all that CSS/JS.
+   *  Each such URL is downloaded once under a static name (/_static/wp2cf-<hash>.css|js) and the tag points there.
+   *  Works on the raw HTML string, so tags inside <noscript> are rewritten too. */
+  rewriteConcat(html, pageUrl = this.origin) {
+    if (!html.includes('??')) return html;
+    return html.replace(/<(link|script)\b[^>]*>/gi, (tag, name) => tag.replace(
+      /(\s(?:href|src)=)(["'])([^"']*?\/_static\/\?\?[^"']*)\2/i, (m, attr, q, val) => {
+        let u;
+        try { u = new URL(val.replace(/&amp;/g, '&'), pageUrl); } catch { return m; }
+        if (!/^https?:$/.test(u.protocol) || !this.hosts.has(u.hostname)) return m;
+        const js = name.toLowerCase() === 'script' || /\bas=["']?script\b|\brel=["']?modulepreload\b/i.test(tag);
+        let dir; try { dir = decodeURI(u.pathname); } catch { return m; }
+        const p = `${dir}wp2cf-${hash(u.pathname + u.search)}.${js ? 'js' : 'css'}`;
+        this.sources.set(p, u.href);
+        if (!this.seen.has(p)) this.queue.add(p);
+        return `${attr}${q}${p}${q}`;
+      }));
   }
 
   isAsset(p) {
@@ -47,7 +68,7 @@ export class Assets {
     this.seen.set(p, 'pending');
     const dest = path.join(this.publicDir, p);
     if (fs.existsSync(dest) && !p.endsWith('.css')) { this.seen.set(p, 'ok'); return; }
-    const url = new URL(encodeURI(p), this.origin).href;
+    const url = this.sources.get(p) || new URL(encodeURI(p), this.origin).href;
     try {
       const res = await get(url, { tries: 3 });
       if (!res.ok) { this.seen.set(p, `missing:${res.status}`); return; }
