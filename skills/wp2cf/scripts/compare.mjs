@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Step 6 — visual comparison old vs new. Usage:
-//   compare.mjs --out <workspace> --target <http://localhost:8787 | https://preview…workers.dev> [--n 12] [--paths /a/,/b/]
+//   compare.mjs --out <workspace> --target <http://localhost:8787 | https://preview…workers.dev> [--n 12] [--paths /a/,/b/] [--css-wait 16]
 // Picks sample URLs (home + one per page kind + random), screenshots both sites at desktop (1366) and mobile (390),
 // computes % of differing pixels, writes migration/compare/<slug>-<vp>.png (old | new | diff side by side)
 // and migration/compare/report.json. The agent then LOOKS at the worst images and fixes templates/CSS.
@@ -37,6 +37,8 @@ else {
   paths = [...set];
 }
 
+// max seconds to wait for delayed CSS (Perfmatters wakes it on interaction or after 15 s); 0 = don't wait
+const CSS_WAIT_MS = (Number.isFinite(Number(a['css-wait'])) && a['css-wait'] !== true ? Number(a['css-wait']) : 16) * 1000;
 const VIEWPORTS = [{ name: 'desktop', width: 1366, height: 900 }, { name: 'mobile', width: 390, height: 844 }];
 const MAX_H = 5000;      // composite PNG shows at most this many px (the diff % covers the whole page)
 const MAX_CAPTURE = 16000; // screenshot/scroll cap for extremely tall pages
@@ -59,7 +61,7 @@ async function shot(ctx, url) {
     await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
     // Perfmatters "delay CSS" (<link data-pmdelayedstyle>, no href until woken) also has a 15 s fallback timer: if the events above
     // did not wake it (or woke it late), wait for it — screenshotting before the sheets apply shows unstyled forms/cards on one side only
-    await page.waitForFunction(() => [...document.querySelectorAll('link[data-pmdelayedstyle]')].every((l) => l.getAttribute('href')), { timeout: 16000 }).catch(() => {});
+    if (CSS_WAIT_MS > 0) await page.waitForFunction(() => [...document.querySelectorAll('link[data-pmdelayedstyle]')].every((l) => l.getAttribute('href')), { timeout: CSS_WAIT_MS }).catch(() => {});
     await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
     // trigger lazy-loaded images, then return to top; freeze animations
     await page.evaluate(async (cap) => { for (let y = 0; y < Math.min(document.body.scrollHeight, cap); y += 600) { window.scrollTo(0, y); await new Promise((r) => setTimeout(r, 120)); } window.scrollTo(0, 0); }, MAX_CAPTURE);
