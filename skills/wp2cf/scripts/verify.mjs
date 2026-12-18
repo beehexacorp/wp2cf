@@ -4,7 +4,7 @@
 // Workers static-asset limits. Writes migration/verify.json; exit 1 if any old URL would 404.
 import fs from 'node:fs';
 import path from 'node:path';
-import { args, readJSON, writeJSON, workspace, queryPath } from '../lib/util.mjs';
+import { args, readJSON, writeJSON, workspace, queryPath, cssRefs } from '../lib/util.mjs';
 
 const a = args();
 const ws = workspace(path.resolve(a.out || '.'));
@@ -76,15 +76,16 @@ const broken = new Map(); // target -> [pages]
 const htmlFiles = [...files.keys()].filter((f) => f.endsWith('.html'));
 const queryLinks = new Map(); // links whose ?query selects content that a static host cannot serve
 const qre = /<a\s[^>]*?href=["']([^"']*\?[^"']*)["']/g;
-const re = /(?:href|src|data-src|poster)=["'](\/(?!\/)[^"'#?\s]*)|srcset=["']([^"']+)["']|url\((?:['"]?)(\/(?!\/)[^'")?#]+)/g;
+const re = /(?:href|src|data-src|poster)=["'](\/(?!\/)[^"'#? \t\n\r\f\v]*)|srcset=["']([^"']+)["']|url\((?:['"]?)(\/(?!\/)[^'")?#]+)/g;
 for (const f of htmlFiles) {
-  const html = fs.readFileSync(path.join(dist, f), 'utf8');
+  // Drop HTML comments: a commented-out <script src>/<link> is not a live link, so it is not a broken one.
+  const html = fs.readFileSync(path.join(dist, f), 'utf8').replace(/<!--[\s\S]*?-->/g, '');
   const pageUrl = new URL(f.replace(/index\.html$/, ''), origin).href;
   for (const m of html.matchAll(qre)) {
     const q = queryPath(m[1].replace(/&amp;/g, '&'), pageUrl, hosts);
     if (!q || (aliases(q.base)[q.key] && served(aliases(q.base)[q.key]))) continue;
     if (!queryLinks.has(q.from)) queryLinks.set(q.from, []);
-    if (queryLinks.get(q.from).length < 3) queryLinks.get(q.from).push(f);
+    if (!queryLinks.get(q.from).includes(f) && queryLinks.get(q.from).length < 3) queryLinks.get(q.from).push(f);
   }
   for (const m of html.matchAll(re)) {
     const targets = m[2] ? m[2].split(',').map((s) => s.trim().split(/\s+/)[0]).filter((s) => s.startsWith('/') && !s.startsWith('//')) : [m[1] || m[3]];
@@ -92,18 +93,17 @@ for (const f of htmlFiles) {
       try { t = decodeURI(t.replace(/&amp;/g, '&')); } catch {}
       if (!t || served(t)) continue;
       if (!broken.has(t)) broken.set(t, []);
-      if (broken.get(t).length < 3) broken.get(t).push(f);
+      if (!broken.get(t).includes(f) && broken.get(t).length < 3) broken.get(t).push(f);
     }
   }
 }
 // CSS url() references
 for (const f of [...files.keys()].filter((f) => f.endsWith('.css'))) {
   const css = fs.readFileSync(path.join(dist, f), 'utf8');
-  for (const m of css.matchAll(/url\(\s*['"]?([^'")]+)['"]?\s*\)/g)) {
-    const u = m[1].trim();
-    if (u.startsWith('data:') || /^(https?:)?\/\//.test(u) || u.startsWith('#')) continue;
+  for (const u of cssRefs(css)) {
+    if (/^(https?:)?\/\//.test(u)) continue;
     const t = path.posix.normalize(u.startsWith('/') ? u : path.posix.join(path.posix.dirname(f), u)).split(/[?#]/)[0];
-    if (!served(t)) { if (!broken.has(t)) broken.set(t, []); if (broken.get(t).length < 3) broken.get(t).push(f); }
+    if (!served(t)) { if (!broken.has(t)) broken.set(t, []); if (!broken.get(t).includes(f) && broken.get(t).length < 3) broken.get(t).push(f); }
   }
 }
 

@@ -11,6 +11,12 @@ set -euo pipefail
 URL="${1:?usage: run.sh <wordpress-url> [workspace] [--max-pages N]}"; shift
 B="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SKILL="$(dirname "$B")"
+# fail fast: the pinned Astro needs the Node version in template/package.json "engines"
+node -e '
+const need=require(process.argv[1]).engines.node.replace(/^[^\d]*/,"").split(".").map(Number);
+const have=process.versions.node.split(".").map(Number);
+for(let i=0;i<3;i++){if(have[i]>need[i])process.exit(0);if(have[i]<need[i]){console.error("[wp2cf] Node "+process.versions.node+" is too old; need >="+need.join(".")+" (Astro requirement). Upgrade Node and re-run.");process.exit(1)}}
+' "$SKILL/template/package.json"
 HOST=$(node -e "const u=process.argv[1];console.log(new URL(u.startsWith('http')?u:'https://'+u).hostname.replace(/^www\./,''))" "$URL")
 WS="${WP2CF_WORKSPACE:-$PWD/wp2cf-sites}/$HOST"
 if [ $# -gt 0 ] && [[ "$1" != --* ]]; then WS="$1"; shift; fi
@@ -59,4 +65,4 @@ node -e "
 const r=(f)=>{try{return require('$WS/migration/'+f)}catch{return {}}};
 const s=r('survey.json'),e=r('export.json'),v=r('verify.json'),c=r('compare/report.json');
 const d=Array.isArray(c)?c.filter(x=>x.diffPct!=null):[];
-console.log(JSON.stringify({workspace:'$WS',mode:e.sample?'sample (3 pages)':'full',preview:process.env.PREVIEW||null,origin:s.origin,isWordPress:s.isWordPress,risks:s.risks,export:e,coverage:v.coverage,missingOld:(v.missingOld||[]).length,brokenInternal:v.brokenInternal,assetsLeftOnOrigin:(v.assetsLeftOnOrigin||[]).length,pagesWithForms:v.pagesWithForms,visual:d.length?{avgDiffPct:+(d.reduce((a,x)=>a+x.diffPct,0)/d.length).toFixed(2),worst:d.slice(0,5).map(x=>x.viewport+' '+x.path+' '+x.diffPct+'%')}:'skipped'},null,2))"
+console.log(JSON.stringify({workspace:'$WS',mode:e.sample?'sample (3 pages)':'full',preview:process.env.PREVIEW||null,origin:s.origin,isWordPress:s.isWordPress,risks:s.risks,export:e,coverage:v.coverage,missingOld:(v.missingOld||[]).length,brokenInternal:v.brokenInternal,assetsLeftOnOrigin:(v.assetsLeftOnOrigin||[]).length,pagesWithForms:v.pagesWithForms,visual:d.length?{avgDiffPct:+(d.reduce((a,x)=>a+x.diffPct,0)/d.length).toFixed(2),heightMismatches:d.filter(x=>x.heightMismatch).length,blocked:(Array.isArray(c)?c:[]).filter(x=>/^blocked/.test(x.old)||/^blocked/.test(x.new)).length,worst:d.slice(0,5).map(x=>x.viewport+' '+x.path+' '+x.diffPct+'%'+(x.heightMismatch?' Δ'+x.heightMismatch+'px':''))}:'skipped'},null,2))"
