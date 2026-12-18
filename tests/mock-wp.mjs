@@ -12,11 +12,14 @@ import path from 'node:path';
 const POSTS = [1, 2, 3, 4, 5]; // 2 per listing page → /blogs/ has 3 pages
 const PER = 2;
 
-const page = (title, body, cls = 'page') => `<!doctype html><html lang="en"><head><title>${title} – Mock</title>
-<link rel="stylesheet" href="/wp-content/themes/mock/style.css"></head>
-<body class="${cls}"><header class="site-header"><nav><ul><li class="menu-item"><a href="/">Home</a></li>
+const page = (title, body, cls = 'page') => `<!doctype html><html lang="en" dir="rtl" class="no-js"><head><title>${title} – Mock</title>
+<link rel="stylesheet" href="/wp-content/themes/mock/style.css">
+<link rel='stylesheet' id='all-css-0' href='/_static/??/wp-content/themes/mock/a.css,/wp-content/themes/mock/b.css?m=1700000000' type='text/css' media='all' />
+<noscript><link rel='stylesheet' href='/_static/??/wp-content/themes/mock/a.css,/wp-content/themes/mock/b.css?m=1700000000' /></noscript></head>
+<body class="${cls}" data-theme="dark"><header class="site-header"><nav><ul><li class="menu-item"><a href="/">Home</a></li>
 <li class="menu-item"><a href="/blogs/">Blog</a></li><li class="menu-item"><a href="/about/">About</a></li></ul></nav></header>
-<main id="main" class="site-main">${body}</main><footer class="site-footer"><p>© Mock</p></footer></body></html>`;
+<main id="main" class="site-main">${body}</main><footer class="site-footer"><p>© Mock</p></footer>
+<script type="text/javascript" src="/_static/??-eJzLzEvOSU1RyCnNS1coKMovS8xR0FLITc0tTlRIKy1KTVHIycxLVcjNTEnNSwQA2vQNbA=="></script></body></html>`;
 
 function blogs(n) {
   const posts = POSTS.slice((n - 1) * PER, n * PER);
@@ -31,10 +34,18 @@ function blogs(n) {
 function route(u) {
   const q = u.searchParams;
   switch (u.pathname) {
-    case '/robots.txt': return [200, 'text/plain', `User-agent: *\nSitemap: ${u.origin}/page-sitemap.xml\n`];
+    case '/robots.txt': return [200, 'text/plain', `User-agent: *\nDisallow: /wp-admin/\nDisallow: /?s=\nSitemap: ${u.origin}/page-sitemap.xml\n`];
+    case '/favicon.ico': return [200, 'image/x-icon', 'icodata'];
     case '/page-sitemap.xml': return [200, 'application/xml', `<?xml version="1.0"?><urlset><url><loc>${u.origin}/about/</loc></url></urlset>`];
     case '/wp-sitemap.xml': return [200, 'application/xml', `<?xml version="1.0"?><urlset><url><loc>${u.origin}/orphan/</loc></url><url><loc>${u.origin}/post-1/</loc></url></urlset>`];
     case '/wp-content/themes/mock/style.css': return [200, 'text/css', 'body{font-family:sans-serif}'];
+    case '/wp-content/themes/mock/bg.png':
+    case '/logo.png': return [200, 'image/png', 'PNG'];
+    // Jetpack / Page Optimize concatenation (saucal.com, #5): the files to join are in the query string
+    case '/_static/':
+      if (u.search.startsWith('??/')) return [200, 'text/css', '.mock-a{color:red}\n.mock-b{background:url(/wp-content/themes/mock/bg.png)}'];
+      if (u.search.startsWith('??-eJ')) return [200, 'application/javascript', 'window.mockConcat=1;'];
+      return [404, 'text/html', page('Not found', '<h1>404</h1>', 'error404')];
     case '/':
       if (q.get('p') === '12') return [301, `${u.origin}/hello-world/`];
       return [200, 'text/html', page('Home', `<h1>Home</h1><p><a href="/about/?utm_source=news">About</a> <a href="/about/?page=2">About 2</a> <a href="/?p=12">Hello</a> <a href="/?s=x">search</a></p>`, 'home page')];
@@ -51,13 +62,31 @@ function route(u) {
   return [404, 'text/html', page('Not found', '<h1>404</h1>', 'error404')];
 }
 
+/** Page-specific noise in otherwise identical theme chrome (outerboxdesign.com): a Gravity Forms form posting to the
+ *  page itself + a UA-dependent browser class, WP Rocket location hashes on some pages, WP Rocket LazyLoad on some. */
+function withNoise(html, pathname, search = '') {
+  const k = pathname.length % 3; // varies per page
+  const form = `<div class="gform_wrapper gf_browser_${k ? 'chrome' : 'unknown'}"><form method="post" action="${pathname}${search}" id="gform_1"><input type="text" name="x"></form></div>`;
+  const hash = k === 1 ? ' data-rocket-location-hash="abc123"' : '';
+  const logo = k === 2
+    ? `<img src="data:image/svg+xml,%3Csvg%20xmlns=&#039;http://www.w3.org/2000/svg&#039;%3E%3C/svg%3E" data-lazy-src="/logo.png" alt="logo"><noscript><img src="/logo.png" alt="logo"></noscript>`
+    : `<img src="/logo.png" alt="logo">`;
+  html = html.replace('<a href="/">Home</a></li>', '<a href="/">Start</a></li>').replace('<a href="/blogs/">Blog</a></li>', '<a href="/blogs/">Journal</a></li>').replace('<a href="/about/">About</a></li>', '<a href="/about/">Company</a></li>'); // nav labels ≠ page titles
+  const sform = '<form role="search" method="get" action="/"><input name="s"></form>'; // action "/" is the endpoint, even on the home page
+  const brx = `<a id="brxe-${(pathname.length * 2654435761 >>> 0).toString(16).slice(0, 6).padStart(6, '0')}" class="brxe-text-link" href="/x/">X</a>`; // Bricks: random id per page
+  const css = `<noscript><link rel="stylesheet" href="/a${k}.css"><link rel="stylesheet" href="/b.css"></noscript>`; // per-page CSS fallback list
+  html = html.replace('</footer>', `${css}</footer>`);
+  return html.replace('<header class="site-header">', `<header class="site-header"${hash}>${logo}${form}${sform}${brx}`)
+    .replace('<footer class="site-footer">', `<footer class="site-footer"${hash}>`);
+}
+
 export function startMockWp() {
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, `http://${req.headers.host}`);
     const [status, type, body] = route(u);
     if (status === 301) { res.writeHead(301, { location: type }); res.end(); return; }
     res.writeHead(status, { 'content-type': `${type}; charset=utf-8` });
-    res.end(body);
+    res.end(status === 200 && type === 'text/html' ? withNoise(body, u.pathname, u.search) : body);
   });
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ origin: `http://127.0.0.1:${server.address().port}`, close: () => server.close() })));
 }

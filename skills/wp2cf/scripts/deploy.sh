@@ -9,7 +9,7 @@ WS="${1:?workspace}"; TARGET="${2:?preview|production}"; shift 2
 B="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$WS"
 node "$B/scaffold.mjs" --out . > migration/scaffold.json   # refresh wrangler.jsonc (preview domain from config)
-export NODE_OPTIONS="${NODE_OPTIONS:-} --dns-result-order=ipv4first"
+. "$B/node-env.sh"  # IPv4 first; follow HTTPS_PROXY if one is set
 [ -x node_modules/.bin/astro ] || npm install --no-audit --no-fund
 npx astro build > /dev/null
 node "$B/verify.mjs" --out . > /dev/null || { echo "verify failed — fix before deploying (see migration/verify.json)"; exit 1; }
