@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as cheerio from 'cheerio';
-import { args, basePathOf, get, getJSON, log, readJSON, writeJSON, writeFile, workspace, sitePath, queryPath, relativize, frontmatter, hash, pool, kindOf, shouldDropScript, restRecordPath, isPrivateType, sampleLinksToOrigin, isSampleRun, HEAD_KEEP_META } from '../lib/util.mjs';
+import { args, basePathOf, get, getJSON, log, readJSON, writeJSON, writeFile, workspace, sitePath, queryPath, relativize, frontmatter, hash, pool, kindOf, shouldDropScript, restRecordPath, isPrivateType, sampleLinksToOrigin, isSampleRun, HEAD_KEEP_META, SLOT_MARK, lcaPath, splitSlots } from '../lib/util.mjs';
 import { Assets, MAX_FILE } from '../lib/assets.mjs';
 
 const a = args();
@@ -358,7 +358,6 @@ const attrs = (el, title, pagePath = '') => {
 const sig = (el) => `${el.tagName}#${(el.attribs?.id || '').replace(/\d+/g, '0')}.${(el.attribs?.class || '').trim().split(/\s+/)[0].replace(/\d+/g, '0')}`;
 /** Path step = {s: signature, n: nth child with that signature} — robust to extra/missing siblings. */
 const step = ($, el) => { const s = sig(el); return { s, n: elKids($, el.parent).filter((x) => sig(x) === s).indexOf(el) }; };
-const sameStep = (x, y) => x.s === y.s && x.n === y.n;
 
 /** LCS alignment of two child lists by signature → matched index pairs. */
 function align(ca, cb) {
@@ -387,7 +386,7 @@ function diffPaths(A, a, B, b, pth, out) {
   if (!top && pairs.length < Math.max(ca.length, cb.length) / 2) { out.push(pth); return; }
   for (const [i, j] of pairs) diffPaths(A, ca[i], B, cb[j], [...pth, step(A.$, ca[i])], out);
 }
-const lca = (paths) => paths.reduce((acc, p) => { let i = 0; while (i < acc.length && i < p.length && sameStep(acc[i], p[i])) i++; return acc.slice(0, i); });
+const lca = lcaPath;
 
 function mainFallback($) {
   for (const sel of ['main', '[role=main]', '#main', '#primary', '.site-main', '#content', '.content-area']) {
@@ -413,13 +412,29 @@ for (const p of pagePaths) {
   groups.get(k).push(p);
 }
 const rootPath = new Map(); // template key -> path or null (use fallback)
+const slotPaths = new Map(); // template key -> [paths] when the content is spread over the page wrapper (multi-slot shell, #49)
+const MAX_SLOTS = 4;
 for (const [k, ps] of groups) {
   if (ps.length < 2) { rootPath.set(k, null); continue; }
   const picks = [...new Set([ps[0], ps[Math.floor(ps.length / 2)], ps[ps.length - 1]])];
   const S = picks.map(prepare);
   const diffs = [];
   for (let i = 1; i < S.length; i++) diffPaths(S[0], S[0].$('body')[0], S[i], S[i].$('body')[0], [], diffs);
-  rootPath.set(k, diffs.length ? lca(diffs) : null);
+  const single = diffs.length ? lca(diffs) : null;
+  rootPath.set(k, single);
+  // The differing part sits in several places under one wrapper (twentynineteen: featured image + title inside header#masthead,
+  // article in #content → LCA = #page): one content root would swallow header, menu and footer into every page. Only when
+  // that single root leaves a shell under 10% of the page, and splitting gives one 4x bigger (and over 20%), use one slot per branch instead.
+  if (single?.length) {
+    const $0 = S[0].$, len = (n) => $0.html(n).length, total = ($0('body').html() || '').length;
+    const node = nodeAt($0, single), singleShell = node ? total - len(node) : total;
+    const cand = singleShell < total * 0.1 && splitSlots(diffs, single.length);
+    const nodes = cand && cand.map((x) => nodeAt($0, x));
+    if (nodes && nodes.length > 1 && nodes.length <= MAX_SLOTS && nodes.every((n) => n && n.type === 'tag')) {
+      const multiShell = total - nodes.reduce((t, n) => t + len(n), 0);
+      if (multiShell > 4 * singleShell && multiShell > total * 0.2) slotPaths.set(k, cand);
+    }
+  }
 }
 
 const refs = new Set(crawl.sample?.references || []);
@@ -430,6 +445,26 @@ for (const [k, ps] of groups) {
     const P = prepare(p);
     const { $ } = P;
     const rp = rootPath.get(k);
+    const sp = slotPaths.get(k);
+    let slotNodes = sp && sp.map((x) => nodeAt($, x));
+    if (slotNodes && !slotNodes.every((n) => n && n.type === 'tag')) slotNodes = null; // this page lacks a slot: single-root fallback
+    if (slotNodes) {
+      const all = $('body *').toArray();
+      slotNodes.sort((x, y) => all.indexOf(x) - all.indexOf(y));
+      const slots = slotNodes.map((n) => $.html(n));
+      for (const n of slotNodes) $(n).replaceWith('<!--WP2CF-CONTENT-->');
+      const parts = normalize($('body').html() || '', P.pageTitle, 'shell', P.pagePath).split('<!--WP2CF-CONTENT-->');
+      const shellId = hash(parts.join(SLOT_MARK));
+      if (!shells[shellId]) {
+        // before/after stay empty: a template that predates slots renders no chrome rather than a wrong page. main = slot that gets a body without slots (404)
+        shells[shellId] = { before: '', after: '', parts, main: slots.reduce((b, s, i) => (s.length > slots[b].length ? i : b), 0), sample: p };
+        assets.collect(parts.join(''));
+      }
+      const body = relativize(slots.join(SLOT_MARK), hosts);
+      assets.collect(body);
+      pages.set(p, { ...P, body, shellId, $: undefined });
+      continue;
+    }
     let node = rp && rp.length ? nodeAt($, rp) : null;
     if (!node || node.type !== 'tag') node = mainFallback($);
     let body, shellId = null;
@@ -453,7 +488,7 @@ fs.rmSync(path.join(ws.content, 'pages'), { recursive: true, force: true });
 // sample: links to pages that were not migrated go to the live site, so the demo has no dead links
 const migrated = new Set([...pages.keys()].map((p) => p.replace(/\/+$/, '') || '/'));
 const toOrigin = (html) => !crawl.sample ? html : sampleLinksToOrigin(html, { origin, hosts, keep: (d) => assets.isAsset(d) || migrated.has(d.replace(/\/+$/, '') || '/') });
-for (const sh of Object.values(shells)) { sh.before = toOrigin(sh.before); sh.after = toOrigin(sh.after); }
+for (const sh of Object.values(shells)) { sh.before = toOrigin(sh.before); sh.after = toOrigin(sh.after); if (sh.parts) sh.parts = sh.parts.map(toOrigin); }
 for (const c of pages.values()) c.body = toOrigin(c.body);
 const catById = new Map(terms.categories.map((t) => [t.id, t.slug]));
 const tagById = new Map(terms.tags.map((t) => [t.id, t.slug]));

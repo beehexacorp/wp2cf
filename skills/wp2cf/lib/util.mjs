@@ -313,3 +313,23 @@ export function abTestHosts(htmls) {
 export function hostBlockedBy(url, hosts) {
   try { const h = new URL(url).hostname.toLowerCase(); return (hosts || []).some((b) => h === b || h.endsWith('.' + b)); } catch { return false; }
 }
+
+// ---- multi-slot shells (#49) ----
+/** Joins a page's slot bodies inside one content file (a shell with `parts` has parts.length - 1 slots). */
+export const SLOT_MARK = '<!--WP2CF-SLOT-->';
+/** Path step = {s: signature, n: nth child with that signature}. */
+export const sameStep = (x, y) => x.s === y.s && x.n === y.n;
+/** Longest common prefix of element paths = the lowest common ancestor. */
+export const lcaPath = (paths) => paths.reduce((acc, p) => { let i = 0; while (i < acc.length && i < p.length && sameStep(acc[i], p[i])) i++; return acc.slice(0, i); });
+/** When what differs between pages is spread over a wrapper (path `base` deep), return one slot path per branch under it
+ *  (document order of first diff), instead of the wrapper itself. null when a difference sits on the wrapper. */
+export function splitSlots(paths, base) {
+  const groups = new Map();
+  for (const p of paths) {
+    if (p.length <= base) return null;
+    const k = `${p[base].s}\0${p[base].n}`;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(p);
+  }
+  return [...groups.values()].map(lcaPath);
+}

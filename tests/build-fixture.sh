@@ -14,6 +14,7 @@ test -f dist/404.html
 grep -q '<guid isPermaLink="false">https://example.com/?p=7</guid>' dist/feed.xml  # feed keeps WordPress post ids (#30)
 grep -q 'rel="alternate" type="application/rss+xml"[^>]*href="/feed.xml"' dist/hello-world/index.html
 grep -q '^/category/news/feed/ /category/news/ 301' dist/_redirects
+grep -q '<header id="mh"><h1 class="st">Slots</h1></header><main id="mm"><p class="sb">Slot body</p></main><footer id="mf">Footer</footer>' dist/slots/index.html # multi-slot shell (#49)
 npx wrangler deploy --env="" --dry-run > /dev/null
 echo "fixture OK ($WS)"
 

@@ -14,7 +14,7 @@ export interface Item {
 }
 
 export const site = siteJson as { name: string; description: string; origin: string; lang: string; basePath: string };
-export const shells = shellsJson as Record<string, { before: string; after: string; sample: string }>;
+export const shells = shellsJson as Record<string, { before: string; after: string; sample: string; parts?: string[]; main?: number }>;
 export const fragments = fragmentsJson as Record<string, string>;
 export const taxonomies = taxonomiesJson;
 

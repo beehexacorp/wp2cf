@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Multi-slot shells (#49): when what differs between pages of a template is spread over the page wrapper (twentynineteen single posts: featured image + title
+  inside `header#masthead`), the shell now has several content slots instead of a content root of `#page` that put header, menu and footer into every page.
+  Only used when the single root would leave a shell under 10% of the page; other templates export exactly as before. Design: `docs/multi-slot-shells.md`.
 - New `export.mjs --max-paginate N`: does not follow `/page/N/` above N and 301s those URLs to their base page. Houzez (oliversuites.com)
   answers 200 for any page number and always links to the next, so the crawl never ended (650 pages for 133 sitemap URLs). Opt-in: a site with a real page 7 would lose it.
 - With a small `--max-pages`, the full-mode crawl queue is now round-robin across content types (pages, properties, agencies, tags, …), so a
