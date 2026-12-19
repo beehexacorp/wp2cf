@@ -69,6 +69,7 @@ async function walk(u, depth = 0) {
   seenSm.add(u);
   const r = await getText(u);
   if (!r.ok || !/<(urlset|sitemapindex)/.test(r.text)) return;
+  if (r.url !== u) { if (seenSm.has(r.url)) return; seenSm.add(r.url); } // /wp-sitemap.xml and /sitemap.xml may both 301 to the same index: walk it once
   sitemapSource ??= u;
   sitemapFiles.add(u);
   const locs = [...r.text.matchAll(/<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]]+?)\s*(?:\]\]>)?\s*<\/loc>/g)].map((m) => m[1].replace(/&amp;/g, '&'));

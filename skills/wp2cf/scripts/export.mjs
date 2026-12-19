@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as cheerio from 'cheerio';
-import { args, basePathOf, get, getJSON, log, readJSON, writeJSON, writeFile, workspace, sitePath, queryPath, relativize, frontmatter, hash, pool, kindOf, shouldDropScript, restRecordPath, isPrivateType } from '../lib/util.mjs';
+import { args, basePathOf, get, getJSON, log, readJSON, writeJSON, writeFile, workspace, sitePath, queryPath, relativize, frontmatter, hash, pool, kindOf, shouldDropScript, restRecordPath, isPrivateType, sampleLinksToOrigin } from '../lib/util.mjs';
 import { Assets, MAX_FILE } from '../lib/assets.mjs';
 
 const a = args();
@@ -433,10 +433,7 @@ for (const [k, ps] of groups) {
 fs.rmSync(path.join(ws.content, 'pages'), { recursive: true, force: true });
 // sample: links to pages that were not migrated go to the live site, so the demo has no dead links
 const migrated = new Set([...pages.keys()].map((p) => p.replace(/\/+$/, '') || '/'));
-const toOrigin = (html) => !crawl.sample ? html : html.replace(/(href=["'])(\/(?!\/)[^"'#?]*)/g, (m, pre, p) => {
-  let d = p; try { d = decodeURI(p); } catch {}
-  return assets.isAsset(d) || migrated.has(d.replace(/\/+$/, '') || '/') ? m : `${pre}${origin}${p}`;
-});
+const toOrigin = (html) => !crawl.sample ? html : sampleLinksToOrigin(html, { origin, hosts, keep: (d) => assets.isAsset(d) || migrated.has(d.replace(/\/+$/, '') || '/') });
 for (const sh of Object.values(shells)) { sh.before = toOrigin(sh.before); sh.after = toOrigin(sh.after); }
 for (const c of pages.values()) c.body = toOrigin(c.body);
 const catById = new Map(terms.categories.map((t) => [t.id, t.slug]));
