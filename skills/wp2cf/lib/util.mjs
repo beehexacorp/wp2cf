@@ -210,3 +210,25 @@ export function cssRefs(css) {
   }
   return out;
 }
+
+// Page kind from <body class>: whole class tokens only ('group-blog' is not 'blog', 'page-template-x is not 'page').
+export function kindOf(cls) {
+  const c = new Set(String(cls || '').split(/\s+/).filter(Boolean));
+  const has = (...n) => n.some((x) => c.has(x));
+  return c.has('single-post') ? 'post'
+    : c.has('page') && !has('archive', 'blog') ? 'page'
+    : c.has('category') ? 'category' : c.has('tag') ? 'tag' : c.has('author') ? 'author'
+    : c.has('date') ? 'date' : has('home', 'blog') ? 'home' : c.has('archive') ? 'archive' : c.has('single') ? 'single' : 'other';
+}
+
+// Scripts that must not reach the static site (forms, captcha, stats, WP REST nonces).
+export const DROP_SCRIPT = /wp-emoji|emoji-release|comment-reply|contact-form-7|wpcf7|recaptcha|grecaptcha|hcaptcha|turnstile|admin-bar|stats\.wp\.com|akismet|wpforms|gravityforms|gform|ninja-forms|fluentform|wp-api-fetch|wp\.apiFetch\.nonce|wpApiSettings|speculationrules|jetpack-stats|_stq\b/i;
+
+// Decide by src (external) or by id + opening code (inline), never by a word buried in a config object.
+// WordPress localize/inline data (id ends -js-extra/-js-before/-js-after): id + the variable name it starts with only,
+// so a 300-char window cannot catch a key like Bricks' "recaptchaIds" inside bricksData.
+export function shouldDropScript({ src, id = '', code = '' }) {
+  if (src) return DROP_SCRIPT.test(src);
+  if (/-js-(extra|before|after)$/.test(id)) return DROP_SCRIPT.test(`${id} ${(code.match(/^\s*(?:var\s+|let\s+|const\s+|window\.)?[\w.$]+/) || [''])[0]}`);
+  return DROP_SCRIPT.test(`${id} ${code.slice(0, 300)}`);
+}
