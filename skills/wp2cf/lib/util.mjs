@@ -1,6 +1,7 @@
 // Shared helpers for the wp2cf pipeline (no deps except cheerio, loaded by callers).
 import fs from 'node:fs';
 import path from 'node:path';
+import { chainErrorCode, repairChain } from './tlschain.mjs';
 
 export const UA = 'Mozilla/5.0 (compatible; wp2cf-migrator/1.0)';
 
@@ -20,6 +21,7 @@ export function args(argv = process.argv.slice(2)) {
   return out;
 }
 
+const repaired = new Set();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** fetch with retries + polite backoff. Returns Response (ok or last failure). */
@@ -40,6 +42,15 @@ export async function get(url, { tries = 4, accept, raw = false } = {}) {
       return res;
     } catch (e) {
       last = e;
+      // server sends no intermediate certificate (browsers/curl cope, Node does not): repair once per host, retry at once
+      if (chainErrorCode(e) && !repaired.has(new URL(url).host)) {
+        repaired.add(new URL(url).host);
+        try {
+          const u = new URL(url);
+          const n = await repairChain(u.hostname, Number(u.port) || 443);
+          if (n) { log(`${u.hostname} sends an incomplete certificate chain; fetched ${n} missing intermediate certificate(s) from the certificate's AIA URL`); i--; continue; }
+        } catch (err) { log(`could not repair the certificate chain of ${url}: ${err.message}`); }
+      }
       await sleep(1000 * (i + 1) ** 2);
     }
   }
