@@ -71,14 +71,10 @@ fi
 PREVIEW=""
 if [ "${WP2CF_NO_DEPLOY:-}" != 1 ]; then
   if [ -n "${CLOUDFLARE_API_TOKEN:-}" ] || npx wrangler whoami 2>/dev/null | grep -q "associated with"; then
-    bash "$B/deploy.sh" "$WS" preview > migration/deploy.log 2>&1 && PREVIEW=$(node -e "
-      const s=require('$WS/migration/scaffold.json'); const log=require('fs').readFileSync('$WS/migration/deploy.log','utf8');
-      console.log(s.previewUrl || (log.match(/https:\/\/[^\s]+workers\.dev/)||[''])[0])") || { echo "[wp2cf] preview deploy failed:"; tail -20 migration/deploy.log; }
+    bash "$B/deploy.sh" "$WS" preview > migration/deploy.log 2>&1 && PREVIEW=$(node "$B/summary.mjs" --out "$WS" --preview-url) || { echo "[wp2cf] preview deploy failed:"; tail -20 migration/deploy.log; }
   else echo "[wp2cf] no Cloudflare credentials — skipped deploy (wrangler login or CLOUDFLARE_API_TOKEN)"; fi
 fi
 export PREVIEW
-node -e "
-const r=(f)=>{try{return require('$WS/migration/'+f)}catch{return {}}};
-const s=r('survey.json'),e=r('export.json'),v=r('verify.json'),c=r('compare/report.json');
-const d=Array.isArray(c)?c.filter(x=>x.diffPct!=null):[];
-console.log(JSON.stringify({workspace:'$WS',mode:e.sample?'sample (3 pages)':'full',preview:process.env.PREVIEW||null,origin:s.origin,isWordPress:s.isWordPress,risks:s.risks,export:e,coverage:v.coverage,missingOld:(v.missingOld||[]).length,brokenInternal:v.brokenInternal,assetsLeftOnOrigin:(v.assetsLeftOnOrigin||[]).length,pagesWithForms:v.pagesWithForms,visual:d.length?{avgDiffPct:+(d.reduce((a,x)=>a+x.diffPct,0)/d.length).toFixed(2),heightMismatches:d.filter(x=>x.heightMismatch).length,blocked:(Array.isArray(c)?c:[]).filter(x=>/^blocked/.test(x.old)||/^blocked/.test(x.new)).length,worst:d.slice(0,5).map(x=>x.viewport+' '+x.path+' '+x.diffPct+'%'+(x.heightMismatch?' Δ'+x.heightMismatch+'px':''))}:'skipped'},null,2))"
+# TODO(#51): Windows Git Bash is UNTESTED. The summary used to embed the POSIX workspace path in an inline node -e require(),
+# which native Windows Node cannot resolve (empty summary); summary.mjs reads the files with path.join instead. Verify on a real Git Bash run.
+node "$B/summary.mjs" --out "$WS"
