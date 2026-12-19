@@ -3,7 +3,7 @@
 // Writes migration/survey.json: REST availability, counts, post types, permalinks, theme/plugins, sitemaps, risks.
 import fs from 'node:fs';
 import * as cheerio from 'cheerio';
-import { args, get, getJSON, getText, log, writeJSON, workspace, siteHosts, sitePath, queryPath } from '../lib/util.mjs';
+import { args, get, getJSON, getText, log, writeJSON, workspace, siteHosts, sitePath, queryPath, pickSeoPlugin, isPrivateType } from '../lib/util.mjs';
 
 const a = args();
 const input = a._[0];
@@ -24,10 +24,10 @@ const $ = cheerio.load(home.text);
 
 // REST root: <link rel="https://api.w.org/"> or default paths
 const apiLink = $('link[rel="https://api.w.org/"]').attr('href');
-const candidates = [apiLink, `${origin}/wp-json/`, `${origin}/?rest_route=/`].filter(Boolean);
+const candidates = [...new Set([apiLink, `${origin}/wp-json/`, `${origin}/?rest_route=/`].filter(Boolean))];
 let rest = null, restRoot = null;
 for (const c of candidates) {
-  try { const { data } = await getJSON(c); if (data && data.namespaces) { rest = c; restRoot = data; break; } } catch {}
+  try { const { data } = await getJSON(c, { tries: 2 }); if (data && data.namespaces) { rest = c; restRoot = data; break; } } catch {}
 }
 const restUrl = (route, q = '') => {
   if (!rest) return null;
@@ -48,8 +48,8 @@ let types = [];
 if (rest) {
   try {
     const { data } = await getJSON(restUrl('/wp/v2/types'));
-    types = Object.values(data).map((t) => ({ slug: t.slug, rest_base: t.rest_base, name: t.name, hierarchical: t.hierarchical, viewable: t.viewable }))
-      .filter((t) => !['attachment', 'wp_block', 'wp_template', 'wp_template_part', 'wp_navigation', 'wp_font_family', 'wp_font_face', 'wp_global_styles', 'nav_menu_item'].includes(t.slug));
+    types = Object.values(data).map((t) => ({ slug: t.slug, rest_base: t.rest_base, name: t.name, hierarchical: t.hierarchical }))
+      .filter((t) => t.slug !== 'attachment' && !isPrivateType(t.slug));
   } catch { types = [{ slug: 'post', rest_base: 'posts' }, { slug: 'page', rest_base: 'pages' }]; }
   for (const t of types) counts[t.rest_base] = await total(`/wp/v2/${t.rest_base}`);
   for (const r of ['categories', 'tags', 'users', 'media', 'comments']) counts[r] = await total(`/wp/v2/${r}`);
@@ -179,7 +179,7 @@ if (has('quiz-survey-master', 'quiz-master-next', 'qsm', 'qsm_quiz')) risk('Quiz
 if (has('learnpress', 'lp_course', 'ldlms', 'sfwd-', 'learndash', 'tutor', 'lifterlms')) risk('LMS plugin: enrolment/progress/quizzes are server-side and cannot run statically.');
 if (has('tribe_events', 'the-events-calendar', 'tribe/')) risk('Events calendar: dynamic views/ticketing need a replacement; static event pages only.');
 if (has('wp-rocket', 'siteground-optimizer', 'w3-total-cache', 'litespeed', 'autoptimize', 'wp-super-cache')) risk('Cache/optimizer plugin: minified/combined bundles may hide other plugins; output is already optimized — verify asset URLs resolve after rewrite.');
-if (has('redirection', 'safe-redirect-manager')) risk('Redirect plugin: export its rules into Cloudflare redirects (_redirects) or they are lost.');
+if (has('redirection', 'safe-redirect-manager')) risk('Redirect plugin (Redirection / Safe Redirect Manager): its rules are not public, so only redirects met while crawling are kept. Ask the site owner to export the rules (CSV) and add them to _redirects, or old URLs nothing links to any more will 404.');
 const localForms = (d) => d.$('form').filter((_, f) => !isSearchForm(d, f) && !externalHost(d, d.$(f).attr('action') || ''));
 if ($$.some((d) => localForms(d).length)) risk(`Non-search <form> found (${$$.filter((d) => localForms(d).length).map((d) => new URL(d.url).pathname).join(', ')}) → needs a replacement.`);
 if (knownEmbeds.length || unclassifiedEmbeds.length) risk(`External embeds (${[...knownEmbeds, ...unclassifiedEmbeds.map((h) => `unclassified: ${h}`)].join(', ')}) render in the browser or post to a third party, so they keep working on a static site; list them for the go-live "re-test forms" step. Embeds that need their calling <script> in place may break if body scripts are moved (#47).`);
@@ -202,7 +202,7 @@ const survey = {
   generator: $('meta[name=generator]').attr('content') || null,
   isWordPress: !!(rest || /wp-content|wp-includes/.test(home.text)),
   rest, namespaces,
-  seoPlugin: (restRoot?.namespaces || []).find((n) => /yoast|rankmath|aioseo|seopress/i.test(n)) || null,
+  seoPlugin: pickSeoPlugin(restRoot?.namespaces),
   types, counts,
   frontPage: frontPageId ? { type: 'page', id: Number(frontPageId) } : { type: 'posts' },
   samplePost, permalinkHint: samplePost ? new URL(samplePost).pathname : null,

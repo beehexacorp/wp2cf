@@ -10,7 +10,7 @@ export const MAX_FILE = 25 * 1024 * 1024; // Workers static assets per-file limi
 export class Assets {
   constructor({ origin, hosts, publicDir, concurrency = 8, basePath = '/' }) {
     Object.assign(this, { origin, hosts, publicDir, concurrency, basePath });
-    this.seen = new Map(); // path -> status ('ok' | 'missing' | 'too-large' | 'error')
+    this.seen = new Map(); // path -> status ('ok' | 'missing[:code|:redirect-loop]' | 'too-large' | 'error')
     this.queue = new Set();
     this.sources = new Map(); // static path -> URL to download it from, when they differ (concatenated files)
   }
@@ -93,6 +93,7 @@ export class Assets {
       }
       this.seen.set(p, 'ok');
     } catch (e) {
+      if (e.redirectLoop) { this.seen.set(p, 'missing:redirect-loop'); return; } // origin answers 301 → same URL for a missing file
       this.seen.set(p, 'error');
       log('asset error', p, e.message);
     }
