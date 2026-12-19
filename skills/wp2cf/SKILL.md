@@ -92,7 +92,9 @@ verify and compare results.
      re-export with `--no-crawl`;
    - layout differences on one template only → that template's shell (see the `sample` page in `shells.json`);
    - missing fonts/icons → asset not downloaded (`migration/assets.json` → problems) or a blocked external CDN;
-   - blank lazy-loaded images → keep the plugin's lazy-load JS or rewrite `data-src` → `src` in bodies.
+   - blank lazy-loaded images → keep the plugin's lazy-load JS or rewrite `data-src` → `src` in bodies. `report.json` →
+     `imagesNotLoaded` flags pages where more images stay on their placeholder than on the old site. If old also has them
+     (e.g. an Elementor slide using `elementor/assets/images/placeholder.png`), the image is missing in the old WordPress: tell the owner.
    Rebuild, rerun `node $SKILL/scripts/compare.mjs --out <ws> --target http://127.0.0.1:<port>` (start
    `npx wrangler dev --port <port>` in the workspace). Ignore cookie banners, rotating widgets, live counters.
 4. **Things a static site cannot do** — handle each one, never drop silently:

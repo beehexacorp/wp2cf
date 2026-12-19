@@ -44,6 +44,25 @@ const MAX_H = 5000;      // composite PNG shows at most this many px (the diff %
 const MAX_CAPTURE = 16000; // screenshot/scroll cap for extremely tall pages
 const browser = await chromium.launch();
 
+// <img> still showing a lazy-load placeholder or broken after the scroll above. Both sides are scrolled the same way, so a
+// pixel diff cannot see an image that is missing on BOTH (e.g. its lazy-load script was lost): compare the counts instead.
+// Runs in the page. Images of non-active slides (swiper, hidden tabs) are not counted: they legitimately stay lazy.
+function unloadedImages() {
+  const lazyAttr = (i) => [...i.attributes].some((x) => /^data-(lazy-)?(src|srcset)$|^data-lazy/.test(x.name));
+  const bad = [];
+  let total = 0;
+  for (const i of document.images) {
+    const r = i.getBoundingClientRect();
+    if (!r.width || !r.height || getComputedStyle(i).visibility === 'hidden') continue;
+    if (i.closest('.swiper-slide:not(.swiper-slide-active), [hidden], [aria-hidden="true"]')) continue;
+    total++;
+    const src = i.currentSrc || i.src;
+    const placeholder = /^data:image\/(svg|gif)/.test(src) && lazyAttr(i);
+    if (placeholder || (i.complete && i.naturalWidth === 0 && src)) bad.push((i.getAttribute('data-lazy-src') || i.getAttribute('data-src') || src).slice(0, 160));
+  }
+  return { total, unloaded: bad.length, sample: bad.slice(0, 8) };
+}
+
 async function shot(ctx, url) {
   const page = await ctx.newPage();
   try {
@@ -67,6 +86,7 @@ async function shot(ctx, url) {
     await page.evaluate(async (cap) => { for (let y = 0; y < Math.min(document.body.scrollHeight, cap); y += 600) { window.scrollTo(0, y); await new Promise((r) => setTimeout(r, 120)); } window.scrollTo(0, 0); }, MAX_CAPTURE);
     // wait until every image actually finished loading (lazy-load needs it), bounded
     await page.waitForFunction(() => [...document.images].every((i) => i.complete), { timeout: 8000 }).catch(() => {});
+    const images = await page.evaluate(unloadedImages);
     await page.addStyleTag({ content: '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}' });
     await page.waitForTimeout(600);
     const h = await page.evaluate(() => document.documentElement.scrollHeight);
@@ -74,7 +94,7 @@ async function shot(ctx, url) {
     const buf = await page.screenshot(h > MAX_CAPTURE
       ? { fullPage: true, clip: { x: 0, y: 0, width: page.viewportSize().width, height: MAX_CAPTURE } }
       : { fullPage: true });
-    return { buf, height: h, status: 'ok' };
+    return { buf, height: h, images, status: 'ok' };
   } catch (e) { return { buf: null, status: e.message.slice(0, 120) }; }
   finally { await page.close(); }
 }
@@ -138,8 +158,13 @@ for (const vp of VIEWPORTS) {
       // a height difference means content was added or lost, even when the overlapping pixels match
       if (delta > Math.max(50, Math.round(Math.max(o.height, n.height) * 0.01))) r.heightMismatch = delta;
     }
+    if (o.images && n.images) {
+      r.imagesOld = o.images.unloaded; r.imagesNew = n.images.unloaded;
+      // more images stuck unloaded on the new site than on the old one: a lazy-load / swiper script did not run
+      if (n.images.unloaded > o.images.unloaded) r.imagesNotLoaded = { extra: n.images.unloaded - o.images.unloaded, sample: n.images.sample };
+    }
     report.push(r);
-    console.error(`[compare] ${vp.name} ${p} → ${r.unreliable ? `NOT DIFFED (${r.unreliable})` : `${r.diffPct ?? r.new}%`}${r.heightMismatch ? ` (height Δ${r.heightMismatch}px)` : ''}`);
+    console.error(`[compare] ${vp.name} ${p} → ${r.unreliable ? `NOT DIFFED (${r.unreliable})` : `${r.diffPct ?? r.new}%`}${r.heightMismatch ? ` (height Δ${r.heightMismatch}px)` : ''}${r.imagesNotLoaded ? ` (${r.imagesNotLoaded.extra} more unloaded images than old: ${r.imagesNotLoaded.sample[0]})` : ''}`);
   }
   await ctx.close();
 }
@@ -151,5 +176,6 @@ const blocked = report.filter((r) => /^blocked/.test(String(r.old)) || /^blocked
 for (const b of blocked) console.error(`[compare] WARNING ${b.viewport} ${b.path} not compared — old: ${b.old}, new: ${b.new}`);
 const unreliable = report.filter((r) => r.unreliable);
 for (const u of unreliable) console.error(`[compare] WARNING ${u.viewport} ${u.path} not compared — ${u.unreliable}`);
+const imageProblems = report.filter((r) => r.imagesNotLoaded);
 const heightMismatches = report.filter((r) => r.heightMismatch).length;
-console.log(JSON.stringify({ samples: report.length, avgDiffPct: +avg.toFixed(2), blocked: blocked.length, unreliable: unreliable.length, heightMismatches, worst: report.slice(0, 6) }, null, 2));
+console.log(JSON.stringify({ samples: report.length, avgDiffPct: +avg.toFixed(2), blocked: blocked.length, unreliable: unreliable.length, heightMismatches, imageProblems: imageProblems.length, worst: report.slice(0, 6) }, null, 2));

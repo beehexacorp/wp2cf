@@ -1,6 +1,7 @@
 // Shared helpers for the wp2cf pipeline (no deps except cheerio, loaded by callers).
 import fs from 'node:fs';
 import path from 'node:path';
+import { chainErrorCode, repairChain } from './tlschain.mjs';
 
 export const UA = 'Mozilla/5.0 (compatible; wp2cf-migrator/1.0)';
 
@@ -20,6 +21,7 @@ export function args(argv = process.argv.slice(2)) {
   return out;
 }
 
+const repaired = new Set();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** fetch with retries + polite backoff. Returns Response (ok or last failure). */
@@ -40,6 +42,15 @@ export async function get(url, { tries = 4, accept, raw = false } = {}) {
       return res;
     } catch (e) {
       last = e;
+      // server sends no intermediate certificate (browsers/curl cope, Node does not): repair once per host, retry at once
+      if (chainErrorCode(e) && !repaired.has(new URL(url).host)) {
+        repaired.add(new URL(url).host);
+        try {
+          const u = new URL(url);
+          const n = await repairChain(u.hostname, Number(u.port) || 443);
+          if (n) { log(`${u.hostname} sends an incomplete certificate chain; fetched ${n} missing intermediate certificate(s) from the certificate's AIA URL`); i--; continue; }
+        } catch (err) { log(`could not repair the certificate chain of ${url}: ${err.message}`); }
+      }
       await sleep(1000 * (i + 1) ** 2);
     }
   }
@@ -198,4 +209,26 @@ export function cssRefs(css) {
     out.push(u);
   }
   return out;
+}
+
+// Page kind from <body class>: whole class tokens only ('group-blog' is not 'blog', 'page-template-x' is not 'page').
+export function kindOf(cls) {
+  const c = new Set(String(cls || '').split(/\s+/).filter(Boolean));
+  const has = (...n) => n.some((x) => c.has(x));
+  return c.has('single-post') ? 'post'
+    : c.has('page') && !has('archive', 'blog') ? 'page'
+    : c.has('category') ? 'category' : c.has('tag') ? 'tag' : c.has('author') ? 'author'
+    : c.has('date') ? 'date' : has('home', 'blog') ? 'home' : c.has('archive') ? 'archive' : c.has('single') ? 'single' : 'other';
+}
+
+// Scripts that must not reach the static site (forms, captcha, stats, WP REST nonces).
+export const DROP_SCRIPT = /wp-emoji|emoji-release|comment-reply|contact-form-7|wpcf7|recaptcha|grecaptcha|hcaptcha|turnstile|admin-bar|stats\.wp\.com|akismet|wpforms|gravityforms|gform|ninja-forms|fluentform|wp-api-fetch|wp\.apiFetch\.nonce|wpApiSettings|speculationrules|jetpack-stats|_stq\b/i;
+
+// Decide by src (external) or by id + opening code (inline), never by a word buried in a config object.
+// WordPress localize/inline data (id ends -js-extra/-js-before/-js-after): id + the variable name it starts with only,
+// so a 300-char window cannot catch a key like Bricks' "recaptchaIds" inside bricksData.
+export function shouldDropScript({ src, id = '', code = '' }) {
+  if (src) return DROP_SCRIPT.test(src);
+  if (/-js-(extra|before|after)$/.test(id)) return DROP_SCRIPT.test(`${id} ${(code.match(/^\s*(?:var\s+|let\s+|const\s+|window\.)?[\w.$]+/) || [''])[0]}`);
+  return DROP_SCRIPT.test(`${id} ${code.slice(0, 300)}`);
 }

@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as cheerio from 'cheerio';
-import { args, basePathOf, get, getJSON, log, readJSON, writeJSON, writeFile, workspace, sitePath, queryPath, relativize, frontmatter, hash, pool } from '../lib/util.mjs';
+import { args, basePathOf, get, getJSON, log, readJSON, writeJSON, writeFile, workspace, sitePath, queryPath, relativize, frontmatter, hash, pool, kindOf, shouldDropScript } from '../lib/util.mjs';
 import { Assets, MAX_FILE } from '../lib/assets.mjs';
 
 const a = args();
@@ -183,7 +183,6 @@ log(`crawl: ${pagePaths.length} pages (${Object.keys(crawl.queries || {}).length
 // ---------- 3. Split every page into: head/foot fragments, theme shell, editable content ----------
 const shells = {};     // id -> {before, after, sample}
 const fragments = {};  // id -> html
-const DROP_SCRIPT = /wp-emoji|emoji-release|comment-reply|contact-form-7|wpcf7|recaptcha|grecaptcha|hcaptcha|turnstile|admin-bar|stats\.wp\.com|akismet|wpforms|gravityforms|gform|ninja-forms|fluentform|wp-api-fetch|wp\.apiFetch\.nonce|wpApiSettings|speculationrules|jetpack-stats|_stq\b/i;
 // WordPress "where am I" state classes (menus, page lists, category lists) — differ per page, never part of the shell
 const NAV_STATE_CLASS = /^(current[-_](menu|page|post|cat|category|tag)[-_a-z]*|aria-current)$/;
 const SEO_SEL = 'head title, head meta[name=description], head meta[name=robots], head meta[name^="twitter:"], head meta[property^="og:"], head meta[property^="article:"], head link[rel=canonical], head link[rel=alternate][hreflang], head link[rel=prev], head link[rel=next], script[type="application/ld+json"]';
@@ -235,7 +234,7 @@ function prepare(p) {
   $(SEO_SEL).remove();
   // drop by src (external) or by id + opening code (inline) — never by a word buried in a config object
   // (e.g. a theme's settings JSON mentioning "recaptcha" must survive, the theme JS needs it)
-  const dropScript = (el) => { const $e = $(el); const src = $e.attr('src'); return DROP_SCRIPT.test(src || `${$e.attr('id') || ''} ${($e.html() || '').slice(0, 300)}`); };
+  const dropScript = (el) => { const $e = $(el); return shouldDropScript({ src: $e.attr('src'), id: $e.attr('id') || '', code: $e.html() || '' }); };
   const keep = (el) => ($(el).is('script') && dropScript(el) ? null : frag($.html(el)));
   const head = $('head').children(HEAD_KEEP).toArray().map(keep).filter(Boolean);
   // scripts/styles in <body> become foot fragments (order kept); removed from the DOM so shells stay clean
@@ -441,9 +440,6 @@ const catById = new Map(terms.categories.map((t) => [t.id, t.slug]));
 const tagById = new Map(terms.tags.map((t) => [t.id, t.slug]));
 const userById = new Map(terms.authors.map((t) => [t.id, t.slug]));
 const fileFor = (p) => path.join(ws.content, 'pages', (p.replace(/^\/+|\/+$/g, '') || 'index') + '.html');
-const kindOf = (cls) => /\bsingle-post\b/.test(cls) ? 'post' : /\bpage\b/.test(cls) && !/\b(archive|blog)\b/.test(cls) ? 'page'
-  : /\bcategory\b/.test(cls) ? 'category' : /\btag\b/.test(cls) ? 'tag' : /\bauthor\b/.test(cls) ? 'author'
-  : /\bdate\b/.test(cls) ? 'date' : /\b(home|blog)\b/.test(cls) ? 'home' : /\barchive\b/.test(cls) ? 'archive' : /\bsingle\b/.test(cls) ? 'single' : 'other';
 
 // per base page: old query string -> new location (Page.astro sends visitors of the old URL there)
 const aliasesByBase = {};
