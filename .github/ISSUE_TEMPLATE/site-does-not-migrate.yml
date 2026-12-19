@@ -1,0 +1,22 @@
+name: A site does not migrate well
+description: A public WordPress site that wp2cf migrates wrongly or incompletely
+labels: [migration-gap]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks. Every report becomes a test. Only report sites you own or may migrate, and do not paste credentials.
+  - type: input
+    id: url
+    attributes: { label: Public URL of the WordPress site, placeholder: https://example.com }
+    validations: { required: true }
+  - type: textarea
+    id: what
+    attributes: { label: What went wrong, description: "Missing pages, wrong look, broken assets, crash... Paste the end of the run output or migration/verify.json if you have it." }
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes: { label: wp2cf version and edition, placeholder: "0.4.0, skills/wp2cf" }
+  - type: input
+    id: theme
+    attributes: { label: Theme / builder if you know it, placeholder: "Block theme, Elementor, Bricks, Divi..." }

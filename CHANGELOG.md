@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Fix: if Playwright is installed but its Chromium is missing or outdated (for example after a Playwright upgrade), `run.sh` now installs
+  Chromium once and retries the visual compare, instead of reporting only "compare failed". The error output is kept in `migration/compare.err`.
+- New `examples/demo-wordpress/`: a local Docker WordPress with sample content, for trying wp2cf on a throw-away site.
+- README: before/after image and a try-it section with measured numbers; issue template for sites that do not migrate well;
+  `docs/demo-script.md` (storyboard for a 60-90 s demo video); `docs/images/social-preview.png`.
 - Fix: a sample run had no listing page when the REST API was blocked and the sitemaps listed no category/tag URLs
   (syde.com: only `/` and one post). The listing now comes from the links of the homepage and the content page:
   a category/tag/author archive first, else the posts page under a usual name (`/blog/`, `/news/`, …). The
