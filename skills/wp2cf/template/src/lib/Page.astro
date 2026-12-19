@@ -7,7 +7,15 @@ const shell = (it.shell && shells[it.shell]) || defaultShell;
 const preview = import.meta.env.PUBLIC_PREVIEW === '1';
 const escTitle = (it.title ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const fill = (h: string) => markCurrent(h, it.permalink).split('<!--WP2CF-TITLE-->').join(escTitle).split('/__wp2cf-self__').join(it.permalink);
-const html = fill(shell.before) + it.body + fill(shell.after);
+// A multi-slot shell (parts) has several content slots; their bodies are joined by SLOT_MARK in the page file.
+// A body without the marker (404, new pages) goes into the shell's main slot.
+const SLOT_MARK = '<!--WP2CF-SLOT-->';
+const slots = shell.parts
+  ? (it.body.includes(SLOT_MARK) ? it.body.split(SLOT_MARK) : Array.from({ length: shell.parts.length - 1 }, (_, i) => (i === (shell.main ?? 0) ? it.body : '')))
+  : [];
+const html = shell.parts
+  ? shell.parts.map((p, i) => fill(p) + (slots[i] ?? '')).join('')
+  : fill(shell.before) + it.body + fill(shell.after);
 // Old query URLs of this page (/blogs/?query-9-page=2, /?p=12): a static host serves this page for them,
 // so send the visitor to where that content lives now. Keys = content params only, sorted (see util.mjs).
 const aliasScript = it.queryAliases && Object.keys(it.queryAliases).length

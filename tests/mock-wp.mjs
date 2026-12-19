@@ -35,6 +35,15 @@ function blogs(n) {
 // Only served with startMockWp({ endless: true }); other tests keep their finite site.
 const agency = (n) => page('Agencies', `<h1>Agencies</h1><p>Page ${n}</p><a class="next page-numbers" href="/agency/page/${n + 1}/">Next</a>`, 'archive');
 
+// twentynineteen single post with a featured image (silkcommerce.com, #49): the image, title and byline are rendered INSIDE
+// header#masthead, so the lowest common ancestor of what differs between two posts is #page (the whole page).
+const t19 = (n) => `<!doctype html><html lang="en"><head><title>T19 ${n} – Mock</title><link rel="stylesheet" href="/wp-content/themes/mock/style.css"></head>
+<body class="single single-t19post"><div id="page" class="site"><a class="skip-link screen-reader-text" href="#content">Skip to content</a>
+<header id="masthead" class="site-header featured-image"><div class="site-branding-container"><nav class="main-navigation"><ul><li class="menu-item"><a href="/">Home</a></li><li class="menu-item"><a href="/about/">About</a></li><li class="menu-item"><a href="/blogs/">Blog</a></li></ul></nav></div>
+<div class="site-featured-image"><figure class="post-thumbnail"><img src="/wp-content/themes/mock/bg.png?post=${n}" alt="Cover ${n}"></figure><div class="entry-header"><h1 class="entry-title">T19 post ${n}</h1><span class="byline">By author ${n}</span></div></div></header>
+<div id="content" class="site-content"><div id="primary" class="content-area"><main id="main" class="site-main"><article class="post"><div class="entry-content"><p>Unique body text number ${n}.</p></div></article></main></div></div>
+<footer id="colophon" class="site-footer"><p>© Mock footer, same on every page.</p></footer></div></body></html>`;
+
 function route(u, opts = {}) {
   const q = u.searchParams;
   switch (u.pathname) {
@@ -52,7 +61,7 @@ function route(u, opts = {}) {
       return [404, 'text/html', page('Not found', '<h1>404</h1>', 'error404')];
     case '/':
       if (q.get('p') === '12') return [301, `${u.origin}/hello-world/`];
-      return [200, 'text/html', page('Home', `<h1>Home</h1>${opts.endless ? '<a href="/agency/">Agencies</a>' : ''}<p><a href="/about/?utm_source=news">About</a> <a href="/about/?page=2">About 2</a> <a href="/?p=12">Hello</a> <a href="/?s=x">search</a></p>`, 'home page')];
+      return [200, 'text/html', page('Home', `<h1>Home</h1>${opts.endless ? '<a href="/agency/">Agencies</a>' : ''}${opts.t19 ? [1, 2, 3].map((n) => `<a href="/t19-post-${n}/">T${n}</a>`).join(' ') : ''}<p><a href="/about/?utm_source=news">About</a> <a href="/about/?page=2">About 2</a> <a href="/?p=12">Hello</a> <a href="/?s=x">search</a></p>`, 'home page')];
     case '/about/': return [200, 'text/html', page('About', '<h1>About</h1><p>About us.</p>')];
     case '/orphan/': return [200, 'text/html', page('Orphan', '<h1>Orphan</h1><p>Only in the sitemap.</p>')];
     case '/hello-world/': return [200, 'text/html', page('Hello world', '<h1>Hello world</h1>', 'single single-post')];
@@ -64,6 +73,8 @@ function route(u, opts = {}) {
   }
   const ag = u.pathname.match(/^\/agency\/page\/(\d+)\/$/);
   if (ag && opts.endless) return [200, 'text/html', agency(Number(ag[1]))];
+  const t = u.pathname.match(/^\/t19-post-(\d)\/$/);
+  if (t && opts.t19) return [200, 'text/html', t19(t[1])];
   const m = u.pathname.match(/^\/post-(\d+)\/$/);
   if (m && POSTS.includes(Number(m[1]))) return [200, 'text/html', page(`Post ${m[1]}`, `<h1>Post ${m[1]}</h1><p><a href="/blogs/">Back</a></p>`, 'single single-post')];
   return [404, 'text/html', page('Not found', '<h1>404</h1>', 'error404')];

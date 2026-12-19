@@ -27,7 +27,9 @@ Each URL of the old site becomes `content/pages/<path>.html`: frontmatter (title
 author, the original SEO `<head>` tags, ids of its theme shell and CSS/JS fragments) + the page's main content HTML.
 - **Shell** = theme chrome around the content (header, sidebar, footer). For each template the export diffs 3 pages
   and takes the lowest common ancestor of the differences as the content root; shells are deduplicated in
-  `content/_data/shells.json`. The page title inside the chrome is the placeholder `<!--WP2CF-TITLE-->`.
+  `content/_data/shells.json`. The page title inside the chrome is the placeholder `<!--WP2CF-TITLE-->`. When what differs between pages is spread
+  over the page wrapper (twentynineteen: featured image + title inside the masthead), a shell has several content slots
+  (`parts`, bodies joined by `<!--WP2CF-SLOT-->` in the page file), see `docs/multi-slot-shells.md`.
 - **Fragments** = every stylesheet, `<style>` and `<script>` of the old pages, deduplicated in
   `content/_data/fragments.json`. Comment, form, captcha, emoji and stats scripts are dropped (`DROP_SCRIPT` in
   `export.mjs`).

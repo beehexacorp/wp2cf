@@ -1,1 +1,18 @@
-{ "s1": { "before": "<header class=\"site-header\"><ul><li class=\"menu-item\"><a href=\"/\">Home</a></li><li class=\"menu-item\"><a href=\"/hello-world/\">Hello</a></li></ul><p class=\"t\"><!--WP2CF-TITLE--></p></header><main id=\"main\">", "after": "</main><footer>Footer</footer>", "sample": "/" } }
+{
+ "s1": {
+  "before": "<header class=\"site-header\"><ul><li class=\"menu-item\"><a href=\"/\">Home</a></li><li class=\"menu-item\"><a href=\"/hello-world/\">Hello</a></li></ul><p class=\"t\"><!--WP2CF-TITLE--></p></header><main id=\"main\">",
+  "after": "</main><footer>Footer</footer>",
+  "sample": "/"
+ },
+ "m1": {
+  "before": "",
+  "after": "",
+  "parts": [
+   "<header id=\"mh\">",
+   "</header><main id=\"mm\">",
+   "</main><footer id=\"mf\">Footer</footer>"
+  ],
+  "main": 1,
+  "sample": "/slots/"
+ }
+}
