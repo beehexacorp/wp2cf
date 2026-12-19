@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
-import { args, challengePage, readJSON, writeJSON, workspace, compareFileName } from '../lib/util.mjs';
+import { args, challengePage, readJSON, writeJSON, workspace, compareFileName, hostBlockedBy } from '../lib/util.mjs';
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -42,6 +42,9 @@ const CSS_WAIT_MS = (Number.isFinite(Number(a['css-wait'])) && a['css-wait'] !==
 const VIEWPORTS = [{ name: 'desktop', width: 1366, height: 900 }, { name: 'mobile', width: 390, height: 844 }];
 const MAX_H = 5000;      // composite PNG shows at most this many px (the diff % covers the whole page)
 const MAX_CAPTURE = 16000; // screenshot/scroll cap for extremely tall pages
+// A/B-testing scripts (survey.abTesting) only run on the live domain and rewrite the page there (#40): block them on BOTH sides.
+const AB_BLOCK = a['keep-ab'] ? [] : (survey.abTesting || []);
+if (AB_BLOCK.length) console.error(`[compare] blocking A/B-testing hosts on both sides: ${AB_BLOCK.join(', ')} (--keep-ab to allow)`);
 const browser = await chromium.launch();
 
 // <img> still showing a lazy-load placeholder or broken after the scroll above. Both sides are scrolled the same way, so a
@@ -142,6 +145,7 @@ async function composite(ctx, oldBuf, newBuf, file) {
 const report = [];
 for (const vp of VIEWPORTS) {
   const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: 1, userAgent: vp.name === 'mobile' ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1' : undefined });
+  if (AB_BLOCK.length) await ctx.route((u) => hostBlockedBy(u.href, AB_BLOCK), (r) => r.abort());
   for (const p of paths) {
     const oldUrl = new URL(encodeURI(p), survey.origin).href;
     const newUrl = new URL(encodeURI(p), a.target).href;

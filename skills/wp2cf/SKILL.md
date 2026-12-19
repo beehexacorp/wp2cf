@@ -87,7 +87,9 @@ verify and compare results.
    whole page (the PNG shows the top 5000 px); a `heightMismatch` (px) on a pair means content was added or lost
    even where the overlapping pixels match — treat it as a failure and find the region. Pairs with `blocked:` in
    `old`/`new` (bot challenge, HTTP ≥ 400) were not compared and are left out of the average: rerun those paths
-   or check them by hand. Typical fixes:
+   or check them by hand. A/B-testing scripts (Convert, VWO, Optimizely… listed in `survey.json` → `abTesting`) rewrite
+   the live page only on the real domain, so compare blocks their hosts on both sides (`--keep-ab` to allow); a diff
+   left from one is noise, not data loss. Typical fixes:
    - missing JS behaviour (menu toggle, slider, embeds) → a script was dropped by `DROP_SCRIPT`; relax it and
      re-export with `--no-crawl`;
    - layout differences on one template only → that template's shell (see the `sample` page in `shells.json`);

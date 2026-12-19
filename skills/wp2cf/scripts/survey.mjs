@@ -3,7 +3,7 @@
 // Writes migration/survey.json: REST availability, counts, post types, permalinks, theme/plugins, sitemaps, risks.
 import fs from 'node:fs';
 import * as cheerio from 'cheerio';
-import { args, get, getJSON, getText, log, writeJSON, workspace, siteHosts, sitePath, queryPath, pickSeoPlugin, isPrivateType } from '../lib/util.mjs';
+import { args, get, getJSON, getText, log, writeJSON, workspace, siteHosts, sitePath, queryPath, pickSeoPlugin, isPrivateType, abTestHosts } from '../lib/util.mjs';
 
 const a = args();
 const input = a._[0];
@@ -166,6 +166,7 @@ const knownEmbeds = [...new Set(externalEmbeds.filter((e) => e.provider).map((e)
 // unclassified <script> hosts are mostly trackers/widgets: kept in survey.json only; iframes and form actions are likely user-facing
 const unclassifiedEmbeds = [...new Set(externalEmbeds.filter((e) => !e.provider && e.via !== 'script').flatMap((e) => e.hosts))].sort();
 
+const abTesting = abTestHosts(pages.map((p) => p.text));
 const risks = [];
 const risk = (m) => { if (!risks.includes(m)) risks.push(m); };
 if (!rest) risk('REST API disabled/blocked → fallback: crawl sitemap HTML (less metadata).');
@@ -181,6 +182,7 @@ if (has('learnpress', 'lp_course', 'ldlms', 'sfwd-', 'learndash', 'tutor', 'lift
 if (has('tribe_events', 'the-events-calendar', 'tribe/')) risk('Events calendar: dynamic views/ticketing need a replacement; static event pages only.');
 if (has('wp-rocket', 'siteground-optimizer', 'w3-total-cache', 'litespeed', 'autoptimize', 'wp-super-cache')) risk('Cache/optimizer plugin: minified/combined bundles may hide other plugins; output is already optimized — verify asset URLs resolve after rewrite.');
 if (has('wp-rocket')) risk('WP Rocket: its beacon (wpr-beacon, rocket_beacon_data) is dropped because it posts to admin-ajax.php. Keep the delay-JS loader (type="text/rocketlazyloadscript") and LazyLoad (data-lazy-src); per-URL rocket-critical-css is large on full runs. A site\'s own RUM beacon posting to /wp-json/… will 404: remove it or point it at a Worker.');
+if (abTesting.length) risk(`A/B-testing / personalization script (${abTesting.join(', ')}): it rewrites the live page only on the real domain, so old-vs-new compare differs by design (CTA text/blocks injected). Not data loss: it runs again after go-live. compare.mjs blocks these hosts on both sides (--keep-ab to allow them).`);
 if (has('redirection', 'safe-redirect-manager')) risk('Redirect plugin (Redirection / Safe Redirect Manager): its rules are not public, so only redirects met while crawling are kept. Ask the site owner to export the rules (CSV) and add them to _redirects, or old URLs nothing links to any more will 404.');
 const localForms = (d) => d.$('form').filter((_, f) => !isSearchForm(d, f) && !externalHost(d, d.$(f).attr('action') || ''));
 if ($$.some((d) => localForms(d).length)) risk(`Non-search <form> found (${$$.filter((d) => localForms(d).length).map((d) => new URL(d.url).pathname).join(', ')}) → needs a replacement.`);
@@ -205,6 +207,7 @@ const survey = {
   isWordPress: !!(rest || /wp-content|wp-includes/.test(home.text)),
   rest, namespaces,
   seoPlugin: pickSeoPlugin(restRoot?.namespaces),
+  abTesting,
   types, counts,
   frontPage: frontPageId ? { type: 'page', id: Number(frontPageId) } : { type: 'posts' },
   samplePost, permalinkHint: samplePost ? new URL(samplePost).pathname : null,

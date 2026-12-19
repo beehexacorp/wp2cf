@@ -297,3 +297,19 @@ export function termFeedRedirects(terms, origin, hosts) {
   }
   return out;
 }
+
+// A/B-testing / personalization services. Their script rewrites the page on the live domain only (never on a preview or
+// localhost host), so old-vs-new screenshots differ by design (#40). Not data loss: it runs again after go-live.
+const AB_TEST_HOST = /(^|\.)(convertexperiments\.com|convert\.com|visualwebsiteoptimizer\.com|vwo\.com|optimizely\.com|abtasty\.com|kameleoon\.(com|eu)|dynamicyield\.com|googleoptimize\.com|growthbook\.io)$/i;
+/** Hosts of A/B-testing scripts loaded via <script src> in the given HTML documents (sorted, unique). */
+export function abTestHosts(htmls) {
+  const hosts = new Set();
+  for (const html of htmls || []) for (const m of String(html || '').matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)) {
+    try { const h = new URL(m[1], 'https://x.invalid/').hostname; if (AB_TEST_HOST.test(h)) hosts.add(h.toLowerCase()); } catch {}
+  }
+  return [...hosts].sort();
+}
+/** True when `url` is on one of `hosts` or a subdomain of it. */
+export function hostBlockedBy(url, hosts) {
+  try { const h = new URL(url).hostname.toLowerCase(); return (hosts || []).some((b) => h === b || h.endsWith('.' + b)); } catch { return false; }
+}
