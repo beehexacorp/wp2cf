@@ -24,6 +24,8 @@ No WordPress admin login, SSH or database dump needed: only the public site.
 
 *A demo WordPress site and the static copy wp2cf made from it: 3 sample pages, 100% URL coverage, 0 broken internal links.*
 
+[Watch the 100-second demo](docs/demo-video/wp2cf-demo.mp4): a screen recording of a real run on the local demo site, with the WordPress site before and the static copy after.
+
 ## Try it on a site you can throw away
 
 No WordPress site at hand, or not ready to point a tool at a real one? [`examples/demo-wordpress/`](examples/demo-wordpress/)
