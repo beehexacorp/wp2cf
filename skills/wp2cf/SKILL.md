@@ -66,7 +66,7 @@ verify and compare results.
    to override only if you are sure. For a sample run, do steps 3 and 6 (visual check, short report with the preview URL) and stop;
    steps 2, 4, 5, 7 are for `--full`.
 2. **Coverage must be 100%.** `migration/verify.json` → `missingOld` = old URLs that would 404 or show the wrong
-   content (old `?query` URLs count too). `crawlTruncated` > 0 = the crawl hit `--max-pages`: rerun higher.
+   content (old `?query` URLs count too). `crawlTruncated` > 0 = the crawl hit `--max-pages`: rerun higher. For a deliberate partial export, `verify --allow-partial` (preview deploys: `WP2CF_ALLOW_PARTIAL=1`) turns it into a warning. `export --max-paginate N` stops endless `/page/N/` chains.
    `queryLinks` = links like `?query-9-page=2` / `?paged=2` that a static host would answer with the base page.
    Content query strings (Query Loop `query-N-page`, `paged`, `page_id`, `p`, `cat`, …) are crawled and exported
    as static pages (`/blogs/?query-9-page=2` → `/blogs/query-9-page/2/`, links rewritten, the old URL redirects

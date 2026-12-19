@@ -2,6 +2,8 @@
 // Step 5 — verify the build (dist/) against the old site. Usage: verify.mjs --out <workspace>
 // Checks: every crawled URL + every old-sitemap URL is served (file or redirect), internal links/assets resolve,
 // Workers static-asset limits. Writes migration/verify.json; exit 1 if any old URL would 404.
+// --allow-partial: a deliberately capped crawl (--max-pages) is not an error, only a warning. For preview deploys; every URL that was
+// not exported must still be served or redirected (e.g. to the old site), or the check fails as usual.
 import fs from 'node:fs';
 import path from 'node:path';
 import { args, readJSON, writeJSON, workspace, queryPath, cssRefs } from '../lib/util.mjs';
@@ -126,7 +128,9 @@ const result = {
   assetsLeftOnOrigin: assetsJson.problems.filter((p) => p.status === 'too-large').map((p) => p.path),
   pagesWithForms: formsPages.length,
   redirects: redirects.length,
+  partial: !!(a['allow-partial'] && crawl.truncated),
 };
 writeJSON(path.join(ws.root, 'migration/verify.json'), result);
 console.log(JSON.stringify({ ...result, missingOld: result.missingOld.slice(0, 20), brokenSample: result.brokenSample.slice(0, 20) }, null, 2));
-process.exit(missingOld.length || (!crawl.sample && queryLinks.size) || crawl.truncated || big.length || !result.fileLimitOk ? 1 : 0);
+if (result.partial) console.error(`verify: partial export allowed: ${crawl.truncated} URLs were not crawled; they must redirect before go-live (not a production-ready result)`);
+process.exit(missingOld.length || (!crawl.sample && queryLinks.size) || (crawl.truncated && !a['allow-partial']) || big.length || !result.fileLimitOk ? 1 : 0);

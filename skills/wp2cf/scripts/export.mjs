@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Step 2 — export. Usage: export.mjs --out <workspace> [--sample] [--max-pages 5000] [--concurrency 6] [--no-crawl]
+// Step 2 — export. Usage: export.mjs --out <workspace> [--sample] [--max-pages 5000] [--max-paginate N] [--concurrency 6] [--no-crawl]
 // --sample: only 3 pages (homepage, one content page, one listing page) — a quick demo of the migrated site.
 // REST metadata (posts/pages/CPTs, terms, authors, media) + crawl of every public URL. Each URL becomes
 // content/<path>.html = frontmatter (metadata, SEO head, shell + fragment ids) + the page's main content HTML.
@@ -18,6 +18,10 @@ const survey = readJSON(ws.survey);
 if (!survey) { console.error('run survey.mjs first'); process.exit(1); }
 const MAX = Number(a['max-pages'] || 5000);
 const CONC = Number(a.concurrency || 6);
+// --max-paginate N: do not follow /page/N/ above N (0 = off). Some themes (Houzez agency/agent pages) answer 200 for ANY page number
+// with a "next" link, which makes the crawl endless; the skipped pages redirect to their base page.
+const MAX_PAGINATE = Number(a['max-paginate'] || 0);
+const PAGINATED = /^(.*\/)page\/(\d+)\/?$/;
 const { origin } = survey;
 const hosts = new Set(survey.hosts);
 const basePath = basePathOf(survey.home || survey.input);
@@ -84,9 +88,14 @@ if (!crawl) {
   const queue = [];
   const seen = new Set();
   let truncated = 0;
+  const skippedPaginate = [];
   const enqueue = (p) => {
     if (!p || seen.has(p)) return;
     if (!p.startsWith(basePath) || SKIP.test(p) || assets.isAsset(p)) return;
+    if (MAX_PAGINATE) {
+      const m = PAGINATED.exec(p);
+      if (m && Number(m[2]) > MAX_PAGINATE) { seen.add(p); skippedPaginate.push([p, m[1]]); return; }
+    }
     if (seen.size >= MAX) { truncated++; return; }
     seen.add(p); queue.push(p);
   };
@@ -131,10 +140,16 @@ if (!crawl) {
     for (const p of [...crawl.sample.targets, ...crawl.sample.references]) enqueue(p);
   } else {
     enqueue(basePath);
-    for (const p of meta.keys()) enqueue(p);
+    // With a small --max-pages the first URLs queued are the ones exported, so take them round-robin across content types
+    // (pages, properties, agencies, categories, …) instead of all pages first: a capped run then still covers every template.
+    const groups = {};
+    for (const [p, m] of meta) (groups[m.rest_base] ||= []).push(p);
+    const termGroups = { categories: terms.categories, tags: terms.tags, authors: terms.authors };
+    for (const [k, list] of Object.entries(termGroups)) groups[`term:${k}`] = list.map((t) => sitePath(t.link, origin, hosts));
+    const lists = Object.values(groups);
+    for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (i < l.length) enqueue(l[i]);
     for (const p of survey.sitemapPaths || []) enqueue(p);
     for (const u of survey.sitemapQueries || []) enqueueQuery(queryPath(u, origin, hosts));
-    for (const t of [...terms.categories, ...terms.tags, ...terms.authors]) enqueue(sitePath(t.link, origin, hosts));
   }
   fs.mkdirSync(ws.raw, { recursive: true });
   let done = 0;
@@ -177,6 +192,10 @@ if (!crawl) {
   }
   for (const to of Object.keys(queries)) if (!crawl.pages[to]) delete queries[to];
   crawl.truncated = truncated;
+  if (skippedPaginate.length) {
+    for (const [p, base] of skippedPaginate) crawl.redirects.push([p, base, 301]);
+    log(`--max-paginate ${MAX_PAGINATE}: ${skippedPaginate.length} deeper /page/N/ URLs not crawled, redirected to their base page`);
+  }
   if (truncated) log(`WARNING: crawl stopped at --max-pages ${MAX}: ${truncated} more URLs were found and NOT exported — rerun with a higher --max-pages`);
   writeJSON(crawlFile, crawl);
 }
