@@ -11,6 +11,9 @@ grep -q '<p class="t">Hello world!</p>' dist/hello-world/index.html # title plac
 grep -q '/hello-world/' dist/sitemap.xml
 grep -q '/old-hello/ /hello-world/ 301' dist/_redirects
 test -f dist/404.html
+grep -q '<guid isPermaLink="false">https://example.com/?p=7</guid>' dist/feed.xml  # feed keeps WordPress post ids (#30)
+grep -q 'rel="alternate" type="application/rss+xml"[^>]*href="/feed.xml"' dist/hello-world/index.html
+grep -q '^/category/news/feed/ /category/news/ 301' dist/_redirects
 npx wrangler deploy --env="" --dry-run > /dev/null
 echo "fixture OK ($WS)"
 

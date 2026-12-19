@@ -21,6 +21,7 @@ const aliasScript = it.queryAliases && Object.keys(it.queryAliases).length
 {aliasScript && <Fragment set:html={aliasScript} />}
 {preview && <meta name="robots" content="noindex, nofollow" />}
 <Fragment set:html={it.seo || `<title>${it.title ?? site.name}</title>`} />
+<link rel="alternate" type="application/rss+xml" title={site.name} href="/feed.xml" />
 <Fragment set:html={frag(it.head)} />
 </head>
 <body {...it.bodyAttrs} class={it.bodyClass}>

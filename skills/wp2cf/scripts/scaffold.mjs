@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { args, log, readJSON, writeFile, workspace, slugify, siteHosts, sitemapRedirects } from '../lib/util.mjs';
+import { args, log, readJSON, writeFile, workspace, slugify, siteHosts, sitemapRedirects, termFeedRedirects } from '../lib/util.mjs';
 
 // Strip // line and /* */ block comments (respecting string literals) so JSONC parses as JSON.
 function stripJsonc(s) {
@@ -99,6 +99,7 @@ const base = survey.origin && readJSON(path.join(ws.data, 'site.json'))?.basePat
 const fixed = [
   [`${base}feed`, '/feed.xml'], [`${base}feed/`, '/feed.xml'], [`${base}rss`, '/feed.xml'],
   ['/wp-sitemap.xml', '/sitemap.xml'], ['/sitemap_index.xml', '/sitemap.xml'], ['/post-sitemap.xml', '/sitemap.xml'], ['/page-sitemap.xml', '/sitemap.xml'],
+  ...(survey.origin ? termFeedRedirects(Object.values(readJSON(path.join(ws.data, 'taxonomies.json'), {})).flat(), survey.origin, siteHosts(survey.origin)) : []),
   ...(survey.origin ? sitemapRedirects(survey.sitemap?.sources, survey.origin, siteHosts(survey.origin)) : []),
   ['/wp-admin', base], ['/wp-admin/*', base], ['/wp-login.php', base],
 ].filter(([f]) => !seen.has(f)).map(([f, t]) => `${f} ${t} ${f.startsWith('/wp-') && !f.includes('sitemap') ? 302 : 301}`);
