@@ -44,7 +44,9 @@ export class Assets {
   collect(str, base = this.origin) {
     if (!str) return;
     // Drop HTML comments first: a commented-out <script src>/<link> must not be queued as a (missing) asset.
-    const s = str.replace(/<!--[\s\S]*?-->/g, '').replace(/\\\//g, '/');
+    // JSON inside an HTML attribute (Elementor data-settings, galleries, sliders) has its quotes as &quot; / &#34; / &#039;:
+    // decode them, otherwise the URL runs on to "….jpeg&quot;}" and is rejected as a non-asset.
+    const s = str.replace(/<!--[\s\S]*?-->/g, '').replace(/&(?:quot|apos|#0*34|#0*39|#x0*22|#x0*27);/gi, '"').replace(/\\\//g, '/');
     // Terminate URLs on ASCII whitespace only — \s also matches U+202F/U+00A0, which cut valid upload filenames
     // (e.g. macOS screenshots "… at 5.30.58<U+202F>PM.png").
     const re = /(?:https?:)?\/\/[^ \t\n\r\f\v"'()<>,]+|(?<=["'( \t\n\r\f\v,=])\/(?!\/)[^ \t\n\r\f\v"'()<>,]+/g;
@@ -67,7 +69,10 @@ export class Assets {
     if (this.seen.has(p)) return;
     this.seen.set(p, 'pending');
     const dest = path.join(this.publicDir, p);
-    if (fs.existsSync(dest) && !p.endsWith('.css')) { this.seen.set(p, 'ok'); return; }
+    if (fs.existsSync(dest) && !p.endsWith('.css')) {
+      if (p.endsWith('.js')) this.collectChunks(fs.readFileSync(dest, 'utf8'), p); // reruns (--no-crawl) must find the chunks too
+      this.seen.set(p, 'ok'); return;
+    }
     const url = this.sources.get(p) || new URL(encodeURI(p), this.origin).href;
     try {
       const res = await get(url, { tries: 3 });
@@ -84,11 +89,25 @@ export class Assets {
         fs.writeFileSync(dest, relativize(css, this.hosts));
       } else {
         fs.writeFileSync(dest, buf);
+        if (p.endsWith('.js')) this.collectChunks(buf.toString('utf8'), p);
       }
       this.seen.set(p, 'ok');
     } catch (e) {
       this.seen.set(p, 'error');
       log('asset error', p, e.message);
+    }
+  }
+
+  /** Webpack runtimes (Elementor / Elementor Pro: webpack.runtime.min.js, webpack-pro.runtime.min.js) load their chunks
+   *  at run time from a name table inside the file ("<name>.<20 hex>.bundle.min.js"). No HTML or CSS mentions them, so they were
+   *  never downloaded: the handlers (background slideshow, nav menu, carousel, …) then 404 on the new site and never run.
+   *  Chunks sit in the runtime's own directory. */
+  collectChunks(js, p) {
+    if (!js.includes('__webpack_require__')) return; // skips the (large) ordinary scripts
+    const dir = path.posix.dirname(p);
+    for (const m of js.matchAll(/["']((?:[\w-]+\/)*(?:[\w-]+\.)?[0-9a-f]{16,32}\.(?:bundle\.)?(?:min\.)?js)["']/g)) {
+      const q = path.posix.join(dir, m[1]);
+      if (this.isAsset(q) && !this.seen.has(q)) this.queue.add(q);
     }
   }
 

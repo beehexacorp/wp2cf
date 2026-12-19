@@ -1,13 +1,19 @@
 # Changelog
 
 ## Unreleased
+- Fix: Elementor Pro "background slideshow" (home hero of oliversuites.com) was missing on the new site, for two reasons the pixel diff
+  could not see on a page whose JS is delayed. (1) The slideshow images exist only inside the JSON `data-settings` attribute, where quotes are
+  `&quot;`: the asset collector read `….jpeg&quot;}` as the URL and skipped it, so 5 images were never downloaded. (2) Elementor loads its
+  handlers (slideshow, nav menu, carousel, text editor, …) as webpack chunks (`<name>.<hash>.bundle.min.js`) named only inside
+  `webpack.runtime.min.js` / `webpack-pro.runtime.min.js`: never downloaded, 404, handlers never ran. Both are now collected
+  (chunks also on `--no-crawl` reruns). oliversuites.com home: 13.9% → 0% visual difference, 326 → 471 assets.
 - Fix: sites whose server sends only the leaf certificate (no intermediate; oliversuites.com) failed with "homepage unreachable: fetch failed"
   (`UNABLE_TO_VERIFY_LEAF_SIGNATURE`) although browsers and curl load them: they fetch the missing certificate from the certificate's AIA
   URL, Node does not. `lib/tlschain.mjs` now does the same on that error, once per host (Node 22.19+). It only adds non-self-signed
   intermediates that still chain to a root Node already trusts, so verification stays on and no trust anchor is ever added.
 - Compare: counts images still stuck on a lazy-load placeholder (or broken) after the scroll, per side. A pixel diff cannot see an image that
   is missing on BOTH sides, or a lost lazy-load script that hits only the new site; `report.json` now has `imagesOld`, `imagesNew` and
-  `imagesNotLoaded` (new has more than old), and the summary has `imageProblems`. Images in inactive swiper slides and hidden elements are ignored.
+  `imagesNotLoaded` (URLs stuck on the new site that load on the old one), and the summary has `imageProblems`. Images in inactive swiper slides and hidden elements are ignored.
 - Fix: if Playwright is installed but its Chromium is missing or outdated (for example after a Playwright upgrade), `run.sh` now installs
   Chromium once and retries the visual compare, instead of reporting only "compare failed". The error output is kept in `migration/compare.err`.
 - New `examples/demo-wordpress/`: a local Docker WordPress with sample content, for trying wp2cf on a throw-away site.
