@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- New `export.mjs --max-paginate N`: does not follow `/page/N/` above N and 301s those URLs to their base page. Houzez (oliversuites.com)
+  answers 200 for any page number and always links to the next, so the crawl never ended (650 pages for 133 sitemap URLs). Opt-in: a site with a real page 7 would lose it.
+- With a small `--max-pages`, the full-mode crawl queue is now round-robin across content types (pages, properties, agencies, tags, …), so a
+  partial export still covers every template instead of only `page`.
+- New `verify.mjs --allow-partial` and `WP2CF_ALLOW_PARTIAL=1` for `deploy.sh`: a deliberately capped crawl (`crawl.truncated`) is a warning
+  (`partial: true` in the result), for **preview deploys only**. Every other check still fails the gate; production ignores the variable.
 - Fix: Elementor Pro "background slideshow" (home hero of oliversuites.com) was missing on the new site, for two reasons the pixel diff
   could not see on a page whose JS is delayed. (1) The slideshow images exist only inside the JSON `data-settings` attribute, where quotes are
   `&quot;`: the asset collector read `….jpeg&quot;}` as the URL and skipped it, so 5 images were never downloaded. (2) Elementor loads its

@@ -31,7 +31,11 @@ function blogs(n) {
 <nav class="wp-block-query-pagination">${nav}${n < pages ? ` <a class="wp-block-query-pagination-next" href="/blogs/?query-9-page=${n + 1}&amp;utm_source=x">Next</a>` : ''}</nav>`, 'blog page');
 }
 
-function route(u) {
+// Houzez agency/agent listings (oliversuites.com): ANY /agency/page/N/ answers 200 and links to page N+1, so the crawl never ends.
+// Only served with startMockWp({ endless: true }); other tests keep their finite site.
+const agency = (n) => page('Agencies', `<h1>Agencies</h1><p>Page ${n}</p><a class="next page-numbers" href="/agency/page/${n + 1}/">Next</a>`, 'archive');
+
+function route(u, opts = {}) {
   const q = u.searchParams;
   switch (u.pathname) {
     case '/robots.txt': return [200, 'text/plain', `User-agent: *\nDisallow: /wp-admin/\nDisallow: /?s=\nSitemap: ${u.origin}/page-sitemap.xml\n`];
@@ -48,15 +52,18 @@ function route(u) {
       return [404, 'text/html', page('Not found', '<h1>404</h1>', 'error404')];
     case '/':
       if (q.get('p') === '12') return [301, `${u.origin}/hello-world/`];
-      return [200, 'text/html', page('Home', `<h1>Home</h1><p><a href="/about/?utm_source=news">About</a> <a href="/about/?page=2">About 2</a> <a href="/?p=12">Hello</a> <a href="/?s=x">search</a></p>`, 'home page')];
+      return [200, 'text/html', page('Home', `<h1>Home</h1>${opts.endless ? '<a href="/agency/">Agencies</a>' : ''}<p><a href="/about/?utm_source=news">About</a> <a href="/about/?page=2">About 2</a> <a href="/?p=12">Hello</a> <a href="/?s=x">search</a></p>`, 'home page')];
     case '/about/': return [200, 'text/html', page('About', '<h1>About</h1><p>About us.</p>')];
     case '/orphan/': return [200, 'text/html', page('Orphan', '<h1>Orphan</h1><p>Only in the sitemap.</p>')];
     case '/hello-world/': return [200, 'text/html', page('Hello world', '<h1>Hello world</h1>', 'single single-post')];
+    case '/agency/': return [200, 'text/html', agency(1)];
     case '/blogs/': {
       const n = Number(q.get('query-9-page') || 1);
       return n >= 1 && n <= Math.ceil(POSTS.length / PER) ? [200, 'text/html', blogs(n)] : [404, 'text/html', page('Not found', '<h1>404</h1>', 'error404')];
     }
   }
+  const ag = u.pathname.match(/^\/agency\/page\/(\d+)\/$/);
+  if (ag && opts.endless) return [200, 'text/html', agency(Number(ag[1]))];
   const m = u.pathname.match(/^\/post-(\d+)\/$/);
   if (m && POSTS.includes(Number(m[1]))) return [200, 'text/html', page(`Post ${m[1]}`, `<h1>Post ${m[1]}</h1><p><a href="/blogs/">Back</a></p>`, 'single single-post')];
   return [404, 'text/html', page('Not found', '<h1>404</h1>', 'error404')];
@@ -80,10 +87,10 @@ function withNoise(html, pathname, search = '') {
     .replace('<footer class="site-footer">', `<footer class="site-footer"${hash}>`);
 }
 
-export function startMockWp() {
+export function startMockWp(opts = {}) {
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, `http://${req.headers.host}`);
-    const [status, type, body] = route(u);
+    const [status, type, body] = route(u, opts);
     if (status === 301) { res.writeHead(301, { location: type }); res.end(); return; }
     res.writeHead(status, { 'content-type': `${type}; charset=utf-8` });
     res.end(status === 200 && type === 'text/html' ? withNoise(body, u.pathname, u.search) : body);
@@ -92,8 +99,8 @@ export function startMockWp() {
 }
 
 /** survey + export a workspace from the mock site (scripts run as child processes, like run.sh does). */
-export async function exportMock(ws, extra = []) {
-  const wp = await startMockWp();
+export async function exportMock(ws, extra = [], opts = {}) {
+  const wp = await startMockWp(opts);
   const scripts = path.join(path.dirname(fileURLToPath(import.meta.url)), '../skills/wp2cf/scripts');
   const run = (f, a) => new Promise((resolve, reject) => execFile('node', [path.join(scripts, f), ...a], { maxBuffer: 1 << 26 },
     (e, out, err) => (e ? reject(Object.assign(e, { stderr: err })) : resolve(out))));

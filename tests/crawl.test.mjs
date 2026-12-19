@@ -47,6 +47,17 @@ test('full export follows Query Loop pagination, sitemaps and query redirects', 
   assert.equal(crawl.truncated, 0);
 });
 
+test('--max-paginate stops an endless /page/N/ listing and redirects deeper pages to the base page (Houzez, oliversuites.com)', async () => {
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'wp2cf-crawl-'));
+  const result = await exportMock(ws, ['--max-paginate', '2'], { endless: true });
+  const crawl = json(ws, 'migration/crawl.json');
+  assert.ok(crawl.pages['/agency/'] && crawl.pages['/agency/page/2/']);
+  assert.ok(!crawl.pages['/agency/page/3/'] && !crawl.pages['/agency/page/4/']);
+  assert.ok(crawl.redirects.some(([f, t, s]) => f === '/agency/page/3/' && t === '/agency/' && s === 301));
+  assert.equal(crawl.truncated, 0);
+  assert.equal(result.crawlTruncated, 0);
+});
+
 test('hitting --max-pages is reported, not silent', async () => {
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'wp2cf-crawl-'));
   const result = await exportMock(ws, ['--max-pages', '3']);
