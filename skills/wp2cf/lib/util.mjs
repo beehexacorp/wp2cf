@@ -259,3 +259,24 @@ export function compareFileName(p, viewport) {
   const trimmed = p.replace(/^\/+|\/+$/g, '');
   return `${trimmed ? `${slugify(p)}-${hash(p)}` : 'home'}-${viewport}.png`;
 }
+
+// Redirects for every sitemap file the old site had (Yoast sub-sitemaps, numbered ones, wp-sitemap-*) → the new /sitemap.xml.
+export function sitemapRedirects(sources, origin, hosts) {
+  const out = [];
+  for (const u of sources || []) {
+    const p = sitePath(u, origin, hosts);
+    if (p && /\.xml$/i.test(p) && p !== '/sitemap.xml' && !out.some(([f]) => f === p)) out.push([p, '/sitemap.xml']);
+  }
+  return out;
+}
+
+// Sample runs: links to pages that were not migrated go to the live site. A link whose query selects content
+// (/?p=12, ?cat=3) cannot be served by a static host (it ignores the query), so it is never "migrated".
+export function sampleLinksToOrigin(html, { origin, hosts, keep }) {
+  return html.replace(/(href=["'])(\/(?!\/)[^"'#]*)/g, (m, pre, p) => {
+    const [pth, qs] = [p.split('?')[0], p.includes('?')];
+    if (qs && queryPath(p.replace(/&amp;/g, '&'), origin, hosts)) return `${pre}${origin}${p}`;
+    let d = pth; try { d = decodeURI(pth); } catch {}
+    return keep(d) ? m : `${pre}${origin}${p}`;
+  });
+}

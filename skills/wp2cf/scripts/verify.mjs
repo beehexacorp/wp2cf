@@ -129,4 +129,4 @@ const result = {
 };
 writeJSON(path.join(ws.root, 'migration/verify.json'), result);
 console.log(JSON.stringify({ ...result, missingOld: result.missingOld.slice(0, 20), brokenSample: result.brokenSample.slice(0, 20) }, null, 2));
-process.exit(missingOld.length || queryLinks.size || crawl.truncated || big.length || !result.fileLimitOk ? 1 : 0);
+process.exit(missingOld.length || (!crawl.sample && queryLinks.size) || crawl.truncated || big.length || !result.fileLimitOk ? 1 : 0);
