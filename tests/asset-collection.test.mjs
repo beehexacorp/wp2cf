@@ -2,12 +2,14 @@
 //  #21 URLs ending at a U+202F (narrow no-break space) are no longer cut; broken-link pages are de-duped
 //  #35 ASSET_EXT covers .webmanifest / .lottie / modern media
 //  #45 commented-out <script src>/<link> is not collected or reported broken
+//  Elementor background slideshow: image URLs only exist inside a JSON data-settings attribute (&quot;-encoded, \/-escaped)
 //  #22 root files (robots.txt with Sitemap repointed, favicon.ico) are migrated into public/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import http from 'node:http';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Assets } from '../skills/wp2cf/lib/assets.mjs';
@@ -72,4 +74,42 @@ test('#21/#45 verify ignores commented + U+202F-named links, de-dupes pages, sti
   assert.equal(v.brokenInternal, 1);
   const onMissing = v.brokenSample[0].on;
   assert.deepEqual(onMissing, ['/index.html'], 'the same page is listed once, not per occurrence');
+});
+
+test('collect() finds images that only exist inside a JSON data-settings attribute (Elementor background slideshow)', () => {
+  const a = new Assets({ origin: 'https://example.com', hosts: new Set(['example.com']), publicDir: tmp('wp2cf-collect-'), basePath: '/' });
+  a.collect(`<div class="elementor-element" data-settings="{&quot;background_background&quot;:&quot;slideshow&quot;,&quot;background_slideshow_gallery&quot;:[{&quot;id&quot;:1,&quot;url&quot;:&quot;https:\\/\\/example.com\\/wp-content\\/uploads\\/2025\\/05\\/a-scaled.jpeg&quot;},{&quot;id&quot;:2,&quot;url&quot;:&quot;\\/wp-content\\/uploads\\/2025\\/05\\/b.png&quot;}],&quot;loop&quot;:&quot;yes&quot;}"></div>` +
+    `<div data-x='{"u":"/wp-content/uploads/c.webp"}' data-y="{&#34;u&#34;:&#34;/wp-content/uploads/d.avif&#34;}"></div>`);
+  for (const f of ['/wp-content/uploads/2025/05/a-scaled.jpeg', '/wp-content/uploads/2025/05/b.png', '/wp-content/uploads/c.webp', '/wp-content/uploads/d.avif']) assert.ok(a.queue.has(f), `${f} collected`);
+  assert.ok(![...a.queue].some((p) => /quot|[{}]/.test(p)), 'no entity or JSON residue in a queued path');
+});
+
+test('webpack runtime chunks (Elementor webpack.runtime.min.js) are downloaded next to the runtime, also on a rerun', async () => {
+  const H = 'a1b2c3d4e5f60718293a', H2 = '0726b2d81686a5392236';
+  const files = {
+    '/wp-content/plugins/elementor/assets/js/webpack.runtime.min.js':
+      `(()=>{function __webpack_require__(e){};__webpack_require__.u=e=>216===e?"lightbox.${H}.bundle.min.js":786===e?"${H2}.bundle.min.js":void 0})();`,
+    [`/wp-content/plugins/elementor/assets/js/lightbox.${H}.bundle.min.js`]: 'chunk-a',
+    [`/wp-content/plugins/elementor/assets/js/${H2}.bundle.min.js`]: 'chunk-b',
+    '/wp-content/plugins/other/plain.min.js': `var x="lightbox.${H}.bundle.min.js"`, // not a webpack runtime: nothing collected from it
+  };
+  const srv = http.createServer((req, res) => { const b = files[req.url]; res.writeHead(b ? 200 : 404); res.end(b || 'no'); });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const origin = `http://127.0.0.1:${srv.address().port}`;
+  const publicDir = tmp('wp2cf-chunks-');
+  try {
+    for (const round of [1, 2]) { // round 2: the runtime already exists in public/ (export --no-crawl)
+      const a = new Assets({ origin, hosts: new Set(['127.0.0.1']), publicDir, basePath: '/' });
+      a.collect('<script src="/wp-content/plugins/elementor/assets/js/webpack.runtime.min.js"></script>');
+      await a.flush();
+      assert.deepEqual(a.problems(), [], `round ${round}: no missing asset`);
+      for (const f of [`lightbox.${H}.bundle.min.js`, `${H2}.bundle.min.js`])
+        assert.ok(fs.existsSync(path.join(publicDir, 'wp-content/plugins/elementor/assets/js', f)), `round ${round}: ${f} downloaded`);
+      fs.rmSync(path.join(publicDir, 'wp-content/plugins/elementor/assets/js', `lightbox.${H}.bundle.min.js`));
+    }
+    const b = new Assets({ origin, hosts: new Set(['127.0.0.1']), publicDir: tmp('wp2cf-chunks-'), basePath: '/' });
+    b.collect('<script src="/wp-content/plugins/other/plain.min.js"></script>');
+    await b.flush();
+    assert.deepEqual([...b.seen.keys()], ['/wp-content/plugins/other/plain.min.js']);
+  } finally { srv.close(); }
 });

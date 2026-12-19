@@ -60,7 +60,7 @@ function unloadedImages() {
     const placeholder = /^data:image\/(svg|gif)/.test(src) && lazyAttr(i);
     if (placeholder || (i.complete && i.naturalWidth === 0 && src)) bad.push((i.getAttribute('data-lazy-src') || i.getAttribute('data-src') || src).slice(0, 160));
   }
-  return { total, unloaded: bad.length, sample: bad.slice(0, 8) };
+  return { total, unloaded: bad.length, urls: [...new Set(bad)].slice(0, 100) };
 }
 
 async function shot(ctx, url) {
@@ -160,8 +160,10 @@ for (const vp of VIEWPORTS) {
     }
     if (o.images && n.images) {
       r.imagesOld = o.images.unloaded; r.imagesNew = n.images.unloaded;
-      // more images stuck unloaded on the new site than on the old one: a lazy-load / swiper script did not run
-      if (n.images.unloaded > o.images.unloaded) r.imagesNotLoaded = { extra: n.images.unloaded - o.images.unloaded, sample: n.images.sample };
+      // images stuck unloaded on the new site that load on the old one: a lazy-load / swiper script did not run.
+      // By URL, not by count: the number of images a page leaves unloaded varies by one or two between runs on either side.
+      const oldSet = new Set(o.images.urls), extra = n.images.urls.filter((u) => !oldSet.has(u));
+      if (extra.length) r.imagesNotLoaded = { extra: extra.length, sample: extra.slice(0, 8) };
     }
     report.push(r);
     console.error(`[compare] ${vp.name} ${p} → ${r.unreliable ? `NOT DIFFED (${r.unreliable})` : `${r.diffPct ?? r.new}%`}${r.heightMismatch ? ` (height Δ${r.heightMismatch}px)` : ''}${r.imagesNotLoaded ? ` (${r.imagesNotLoaded.extra} more unloaded images than old: ${r.imagesNotLoaded.sample[0]})` : ''}`);
