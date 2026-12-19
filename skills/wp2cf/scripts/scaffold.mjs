@@ -100,7 +100,7 @@ const fixed = [
   [`${base}feed`, '/feed.xml'], [`${base}feed/`, '/feed.xml'], [`${base}rss`, '/feed.xml'],
   ['/wp-sitemap.xml', '/sitemap.xml'], ['/sitemap_index.xml', '/sitemap.xml'], ['/post-sitemap.xml', '/sitemap.xml'], ['/page-sitemap.xml', '/sitemap.xml'],
   ...(survey.origin ? sitemapRedirects(survey.sitemap?.sources, survey.origin, siteHosts(survey.origin)) : []),
-  ['/wp-admin', base], ['/wp-admin/*', base], ['/wp-login.php', base],
+  ['/wp-admin', base], ['/wp-login.php', base], ['/wp-admin/*', base], // exact rules before the splat (wrangler warns otherwise)
 ].filter(([f]) => !seen.has(f)).map(([f, t]) => `${f} ${t} ${f.startsWith('/wp-') && !f.includes('sitemap') ? 302 : 301}`);
 const all = [...fixed, ...lines];
 if (all.length > 2000) log(`WARNING: ${all.length} redirects > 2000 static limit; truncating (see migration/redirects.json)`);
