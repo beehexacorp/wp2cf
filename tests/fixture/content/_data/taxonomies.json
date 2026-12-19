@@ -1,1 +1,1 @@
-{ "categories": [], "tags": [], "authors": [] }
+{ "categories": [{ "id": 3, "name": "News", "slug": "news", "link": "https://example.com/category/news/" }], "tags": [], "authors": [] }

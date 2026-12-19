@@ -283,3 +283,17 @@ export function sampleLinksToOrigin(html, { origin, hosts, keep }) {
 
 // --no-crawl reruns the REST/media step too, so it must keep the sample mode of the crawl it reuses (#20).
 export const isSampleRun = (a, crawl) => !!a.sample || (!!a['no-crawl'] && !!crawl?.sample);
+
+// <head> metas kept verbatim: site-verification of any webmaster tool (Google, Bing, Yandex, Pinterest, Norton…), author, Windows tile (#30).
+export const HEAD_KEEP_META = 'meta[name$="-verification"], meta[name="msvalidate.01"], meta[name="p:domain_verify"], meta[name="author"], meta[name^="msapplication-"]';
+
+/** WordPress serves a feed under every term archive (/category/x/feed/); the static site has none, so send readers to the term page (#30). */
+export function termFeedRedirects(terms, origin, hosts) {
+  const out = [];
+  for (const t of terms || []) {
+    const p = t?.link && sitePath(t.link, origin, hosts);
+    if (!p || p === '/' || !p.endsWith('/')) continue;
+    out.push([`${p}feed`, p], [`${p}feed/`, p]);
+  }
+  return out;
+}
