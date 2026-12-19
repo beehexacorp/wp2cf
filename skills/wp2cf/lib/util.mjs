@@ -211,7 +211,7 @@ export function cssRefs(css) {
   return out;
 }
 
-// Page kind from <body class>: whole class tokens only ('group-blog' is not 'blog', 'page-template-x is not 'page').
+// Page kind from <body class>: whole class tokens only ('group-blog' is not 'blog', 'page-template-x' is not 'page').
 export function kindOf(cls) {
   const c = new Set(String(cls || '').split(/\s+/).filter(Boolean));
   const has = (...n) => n.some((x) => c.has(x));
