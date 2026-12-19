@@ -224,7 +224,7 @@ export function kindOf(cls) {
 }
 
 // Scripts that must not reach the static site (forms, captcha, stats, WP REST nonces).
-export const DROP_SCRIPT = /wp-emoji|emoji-release|comment-reply|contact-form-7|wpcf7|recaptcha|grecaptcha|hcaptcha|turnstile|admin-bar|stats\.wp\.com|akismet|wpforms|gravityforms|gform|ninja-forms|fluentform|wp-api-fetch|wp\.apiFetch\.nonce|wpApiSettings|speculationrules|jetpack-stats|_stq\b/i;
+export const DROP_SCRIPT = /wpr-beacon|rocket_beacon_data|wp-emoji|emoji-release|comment-reply|contact-form-7|wpcf7|recaptcha|grecaptcha|hcaptcha|turnstile|admin-bar|stats\.wp\.com|akismet|wpforms|gravityforms|gform|ninja-forms|fluentform|wp-api-fetch|wp\.apiFetch\.nonce|wpApiSettings|speculationrules|jetpack-stats|_stq\b/i;
 
 // Decide by src (external) or by id + opening code (inline), never by a word buried in a config object.
 // WordPress localize/inline data (id ends -js-extra/-js-before/-js-after): id + the variable name it starts with only,
@@ -280,3 +280,6 @@ export function sampleLinksToOrigin(html, { origin, hosts, keep }) {
     return keep(d) ? m : `${pre}${origin}${p}`;
   });
 }
+
+// --no-crawl reruns the REST/media step too, so it must keep the sample mode of the crawl it reuses (#20).
+export const isSampleRun = (a, crawl) => !!a.sample || (!!a['no-crawl'] && !!crawl?.sample);

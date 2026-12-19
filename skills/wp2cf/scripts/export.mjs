@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as cheerio from 'cheerio';
-import { args, basePathOf, get, getJSON, log, readJSON, writeJSON, writeFile, workspace, sitePath, queryPath, relativize, frontmatter, hash, pool, kindOf, shouldDropScript, restRecordPath, isPrivateType, sampleLinksToOrigin } from '../lib/util.mjs';
+import { args, basePathOf, get, getJSON, log, readJSON, writeJSON, writeFile, workspace, sitePath, queryPath, relativize, frontmatter, hash, pool, kindOf, shouldDropScript, restRecordPath, isPrivateType, sampleLinksToOrigin, isSampleRun } from '../lib/util.mjs';
 import { Assets, MAX_FILE } from '../lib/assets.mjs';
 
 const a = args();
@@ -18,10 +18,12 @@ const survey = readJSON(ws.survey);
 if (!survey) { console.error('run survey.mjs first'); process.exit(1); }
 const MAX = Number(a['max-pages'] || 5000);
 const CONC = Number(a.concurrency || 6);
-const SAMPLE = !!a.sample;
 const { origin } = survey;
 const hosts = new Set(survey.hosts);
 const basePath = basePathOf(survey.home || survey.input);
+const crawlFile = path.join(ws.root, 'migration/crawl.json');
+let crawl = a['no-crawl'] ? readJSON(crawlFile) : null;
+const SAMPLE = isSampleRun(a, crawl);
 const assets = new Assets({ origin, hosts, publicDir: ws.public, concurrency: 8, basePath });
 
 // ---------- 1. REST metadata ----------
@@ -77,8 +79,6 @@ if (survey.rest && !SAMPLE) {
 }
 
 // ---------- 2. Crawl (raw HTML kept in migration/raw → rerun later steps with --no-crawl) ----------
-const crawlFile = path.join(ws.root, 'migration/crawl.json');
-let crawl = a['no-crawl'] ? readJSON(crawlFile) : null;
 if (!crawl) {
   const SKIP = /^\/(wp-admin|wp-login\.php|wp-json|xmlrpc\.php|wp-cron\.php|wp-signup\.php|wp-activate\.php|cgi-bin)|\/(feed|trackback)\/?$|\/amp\/?$/;
   const queue = [];

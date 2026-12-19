@@ -45,10 +45,16 @@ if ! (cd "$SKILL" && node -e "require('playwright')" 2>/dev/null) && ! node -e "
   fi
 fi
 if [ "${WP2CF_NO_COMPARE:-}" != 1 ]; then
-  PORT=$(( 8800 + RANDOM % 100 ))
+  PORT=$(wp2cf_free_port)
   npx wrangler dev --port $PORT --ip 127.0.0.1 > migration/wrangler-dev.log 2>&1 & DEV=$!
   trap 'kill $DEV 2>/dev/null || true' EXIT
-  for i in $(seq 1 60); do curl -s -o /dev/null "http://127.0.0.1:$PORT/" && break; sleep 1; done
+  if ! wp2cf_wait_ready "$PORT" "$DEV" migration/wrangler-dev.log 60; then
+    # never screenshot whatever else answers on the port: compare would report another site's diff
+    echo "[wp2cf] wrangler dev did not start on port $PORT, visual compare skipped (see $WS/migration/wrangler-dev.log)"; tail -5 migration/wrangler-dev.log >&2
+    WP2CF_NO_COMPARE=1
+  fi
+fi
+if [ "${WP2CF_NO_COMPARE:-}" != 1 ]; then
   run_compare() { node "$B/compare.mjs" --out . --target "http://127.0.0.1:$PORT" --n 12 > /dev/null 2> migration/compare.err; }
   if ! run_compare; then
     # Playwright found but its browser is missing or outdated (e.g. after a Playwright upgrade): install Chromium once, retry
