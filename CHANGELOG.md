@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- Fix: sites whose server sends only the leaf certificate (no intermediate; oliversuites.com) failed with "homepage unreachable: fetch failed"
+  (`UNABLE_TO_VERIFY_LEAF_SIGNATURE`) although browsers and curl load them: they fetch the missing certificate from the certificate's AIA
+  URL, Node does not. `lib/tlschain.mjs` now does the same on that error, once per host (Node 22.19+). It only adds non-self-signed
+  intermediates that still chain to a root Node already trusts, so verification stays on and no trust anchor is ever added.
+- Compare: counts images still stuck on a lazy-load placeholder (or broken) after the scroll, per side. A pixel diff cannot see an image that
+  is missing on BOTH sides, or a lost lazy-load script that hits only the new site; `report.json` now has `imagesOld`, `imagesNew` and
+  `imagesNotLoaded` (new has more than old), and the summary has `imageProblems`. Images in inactive swiper slides and hidden elements are ignored.
 - Fix: if Playwright is installed but its Chromium is missing or outdated (for example after a Playwright upgrade), `run.sh` now installs
   Chromium once and retries the visual compare, instead of reporting only "compare failed". The error output is kept in `migration/compare.err`.
 - New `examples/demo-wordpress/`: a local Docker WordPress with sample content, for trying wp2cf on a throw-away site.

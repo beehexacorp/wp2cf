@@ -83,3 +83,27 @@ test('compare: blocked challenge, below-5000px breaks and delay-JS are all handl
     assert.ok(delay.diffPct < 0.5, `delay-JS content loaded on the old side (diffPct ${delay.diffPct})`); // #43
   } finally { oldSite.close(); newSite.close(); }
 });
+
+test('compare: an image stuck on its lazy-load placeholder on the new site only is reported', { skip: !hasBrowser && 'playwright/chromium not installed' }, async () => {
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const SVG = "data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20200%20100'%3E%3C/svg%3E";
+  const img = (extra) => `<img data-lazy-src="${PNG}" ${extra} style="display:block;width:200px;height:100px">`;
+  // old: an IntersectionObserver lazy-loader swaps data-lazy-src into src; new: that script was lost, the placeholder stays
+  const oldPage = page(`<div style="height:300px"></div>${img(`src="${SVG}"`)}<script>const io=new IntersectionObserver((es)=>es.forEach((e)=>{if(e.isIntersecting){e.target.src=e.target.dataset.lazySrc;io.unobserve(e.target)}}));document.querySelectorAll('img[data-lazy-src]').forEach((i)=>io.observe(i));</script>`);
+  const newPage = page(`<div style="height:300px"></div>${img(`src="${SVG}"`)}`);
+  const oldSite = await serve({ '/': [200, oldPage] });
+  const newSite = await serve({ '/': [200, newPage] });
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'wp2cf-compare-img-'));
+  fs.mkdirSync(path.join(ws, 'migration'), { recursive: true });
+  fs.writeFileSync(path.join(ws, 'migration/survey.json'), JSON.stringify({ origin: oldSite.origin }));
+  try {
+    await new Promise((resolve, reject) => execFile('node',
+      [path.join(scripts, 'compare.mjs'), '--out', ws, '--target', newSite.origin, '--paths', '/'],
+      { maxBuffer: 1 << 26 }, (e, out, err) => (e ? reject(Object.assign(e, { stderr: err })) : resolve(out))));
+    const report = JSON.parse(fs.readFileSync(path.join(ws, 'migration/compare/report.json'), 'utf8'));
+    const r = report.find((x) => x.viewport === 'desktop');
+    assert.equal(r.imagesOld, 0, 'lazy image loaded on the old site');
+    assert.equal(r.imagesNew, 1);
+    assert.equal(r.imagesNotLoaded.extra, 1);
+  } finally { oldSite.close(); newSite.close(); }
+});
