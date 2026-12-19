@@ -46,7 +46,7 @@ const basePath = readJSON(path.join(ws.data, 'site.json'), {}).basePath || '/';
 const hosts = new Set(survey.hosts || []);
 const origin = survey.origin || 'https://example.invalid';
 // pages that were already gone on the old site (listed in its sitemap, but 404/410 when crawled)
-const goneOnOld = new Set((crawl.failures || []).filter(([, s]) => s === 404 || s === 410).map(([p]) => p));
+const goneOnOld = new Set((crawl.failures || []).filter(([, s]) => s === 404 || s === 410 || s === 'redirect-loop').map(([p]) => p));
 // sample runs only promise their 3 target pages
 const oldPaths = new Set(crawl.sample ? crawl.sample.targets.filter((p) => crawl.pages[p])
   : [...Object.keys(crawl.pages).filter((p) => !crawl.queries?.[p]), ...(survey.sitemapPaths || []).filter((p) => !goneOnOld.has(p))].filter((p) => p.startsWith(basePath)));

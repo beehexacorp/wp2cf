@@ -42,6 +42,8 @@ export async function get(url, { tries = 4, accept, raw = false } = {}) {
       return res;
     } catch (e) {
       last = e;
+      // 301 → the same URL (a missing file on some hosts): retrying cannot help, and it is not a network error
+      if (/redirect/i.test(e.cause?.message || '')) throw Object.assign(new Error(`redirect loop ${url}`), { redirectLoop: true });
       // server sends no intermediate certificate (browsers/curl cope, Node does not): repair once per host, retry at once
       if (chainErrorCode(e) && !repaired.has(new URL(url).host)) {
         repaired.add(new URL(url).host);
@@ -58,8 +60,8 @@ export async function get(url, { tries = 4, accept, raw = false } = {}) {
   return last;
 }
 
-export async function getJSON(url) {
-  const res = await get(url, { accept: 'application/json' });
+export async function getJSON(url, { tries } = {}) {
+  const res = await get(url, { accept: 'application/json', ...(tries ? { tries } : {}) });
   if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status} ${url}`), { status: res.status });
   const text = await res.text();
   // Some hosts prepend garbage (BOM, PHP notices) before JSON.
@@ -231,4 +233,29 @@ export function shouldDropScript({ src, id = '', code = '' }) {
   if (src) return DROP_SCRIPT.test(src);
   if (/-js-(extra|before|after)$/.test(id)) return DROP_SCRIPT.test(`${id} ${(code.match(/^\s*(?:var\s+|let\s+|const\s+|window\.)?[\w.$]+/) || [''])[0]}`);
   return DROP_SCRIPT.test(`${id} ${code.slice(0, 300)}`);
+}
+
+// REST records keyed by site path. A record whose link has a query string (`/?post_type=wpcf7_contact_form&p=7`)
+// would collapse to '/' and overwrite the home page, so it has no path.
+export function restRecordPath(link, base, hosts) {
+  try { if (new URL(link, base).search) return null; } catch { return null; }
+  return sitePath(link, base, hosts);
+}
+
+// Post types that are WordPress/plugin internals, never public pages.
+const PRIVATE_TYPES = new Set(['wpcf7_contact_form', 'wp_block', 'wp_template', 'wp_template_part', 'wp_navigation', 'wp_font_family', 'wp_font_face',
+  'wp_global_styles', 'nav_menu_item', 'acf-field-group', 'acf-field', 'acf-post-type', 'acf-taxonomy', 'acf-ui-options-page', 'shop_order', 'shop_coupon',
+  'shop_order_refund', 'revision', 'customize_changeset', 'oembed_cache', 'user_request', 'scheduled-action', 'elementor_library']);
+export const isPrivateType = (slug) => PRIVATE_TYPES.has(slug);
+
+// The SEO plugin's own REST namespace; add-ons like aioseoTableOfContents/v1 must not win.
+export function pickSeoPlugin(namespaces) {
+  const ns = namespaces || [];
+  return ['yoast/v1', 'rankmath/v1', 'aioseo/v1', 'seopress/v1'].find((n) => ns.includes(n)) || null;
+}
+
+// Compare screenshot file name; the hash keeps long paths sharing an 80-char prefix apart.
+export function compareFileName(p, viewport) {
+  const trimmed = p.replace(/^\/+|\/+$/g, '');
+  return `${trimmed ? `${slugify(p)}-${hash(p)}` : 'home'}-${viewport}.png`;
 }

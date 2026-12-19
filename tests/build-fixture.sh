@@ -19,7 +19,7 @@ echo "fixture OK ($WS)"
 WS2="$(mktemp -d)"
 node "$ROOT/tests/mock-wp.mjs" --export "$WS2" > /dev/null
 node "$ROOT/skills/wp2cf/scripts/scaffold.mjs" --out "$WS2" > /dev/null
-cp -r "$WS/node_modules" "$WS2/" && cd "$WS2" && npx astro build > /dev/null
+cp -R "$WS/node_modules" "$WS2/" && cd "$WS2" && npx astro build > /dev/null
 node "$ROOT/skills/wp2cf/scripts/verify.mjs" --out "$WS2" > /dev/null || { cat "$WS2/migration/verify.json"; exit 1; }
 node -e "const v=require('$WS2/migration/verify.json'); if (v.coverage!==100||v.queryLinks||v.oldUrls<10) { console.error(v); process.exit(1) }"
 grep -q 'post-5' dist/blogs/query-9-page/3/index.html                       # last listing page exported

@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
-import { args, challengePage, readJSON, writeJSON, workspace, slugify } from '../lib/util.mjs';
+import { args, challengePage, readJSON, writeJSON, workspace, compareFileName } from '../lib/util.mjs';
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -146,7 +146,7 @@ for (const vp of VIEWPORTS) {
     const oldUrl = new URL(encodeURI(p), survey.origin).href;
     const newUrl = new URL(encodeURI(p), a.target).href;
     const [o, n] = [await shot(ctx, oldUrl), await shot(ctx, newUrl)];
-    const file = path.join(outDir, `${p.replace(/^\/+|\/+$/g, '') ? slugify(p) : 'home'}-${vp.name}.png`);
+    const file = path.join(outDir, compareFileName(p, vp.name));
     let r = { path: p, viewport: vp.name, old: o.status, new: n.status };
     // a page whose JS runs a layout away (e.g. Salient masonry on mobile: 7,000,000 px tall) cannot be diffed meaningfully
     const runaway = o.buf && n.buf && Math.max(o.height, n.height) > 2 * MAX_CAPTURE && Math.max(o.height, n.height) > 10 * Math.min(o.height, n.height);

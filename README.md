@@ -45,7 +45,7 @@ the 0.45% average in the table below is the larger 216-page benchmark.
 
 - **No more WordPress hosting, updates, plugin patches or hacked installs.** What is left is static files on
   Cloudflare's edge, which is free for most sites.
-- **SEO stays where it was.** Every page, image and file keeps its exact URL. Redirects the old site had are kept,
+- **SEO stays where it was.** Every page, image and file keeps its exact URL. Redirects seen while crawling are kept,
   and so are the original `<title>`, meta description, canonical, Open Graph and JSON-LD tags. A new
   `sitemap.xml` is generated.
 - **Same look with no redesign.** The original theme CSS is reused and theme chrome is extracted automatically.

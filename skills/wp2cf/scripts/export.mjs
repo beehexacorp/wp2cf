@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as cheerio from 'cheerio';
-import { args, basePathOf, get, getJSON, log, readJSON, writeJSON, writeFile, workspace, sitePath, queryPath, relativize, frontmatter, hash, pool, kindOf, shouldDropScript } from '../lib/util.mjs';
+import { args, basePathOf, get, getJSON, log, readJSON, writeJSON, writeFile, workspace, sitePath, queryPath, relativize, frontmatter, hash, pool, kindOf, shouldDropScript, restRecordPath, isPrivateType } from '../lib/util.mjs';
 import { Assets, MAX_FILE } from '../lib/assets.mjs';
 
 const a = args();
@@ -48,12 +48,15 @@ const terms = { categories: [], tags: [], authors: [] };
 const mediaById = new Map();
 const itemFields = 'id,type,date,date_gmt,modified,modified_gmt,slug,status,link,title,excerpt,author,featured_media,categories,tags,parent,menu_order,template,comment_status';
 const one = async (route, q) => { try { return (await getJSON(restUrl(route, q))).data; } catch { return []; } };
-const addMeta = (items, rest_base) => { for (const it of items) { const p = sitePath(it.link, origin, hosts); if (p) meta.set(p, { ...it, rest_base }); } };
+const addMeta = (items, rest_base) => { for (const it of items) { const p = restRecordPath(it.link, origin, hosts); if (p && !(meta.has(p) && meta.get(p).type !== it.type)) meta.set(p, { ...it, rest_base }); } };
 const addMedia = (list) => { for (const m of list) { mediaById.set(m.id, { src: sitePath(m.source_url, origin, hosts) || m.source_url, alt: m.alt_text }); assets.collect(JSON.stringify(m), origin); } };
 if (survey.rest && !SAMPLE) {
-  const types = survey.types.filter((t) => typeof survey.counts[t.rest_base] === 'number' && survey.counts[t.rest_base] > 0);
+  const types = survey.types.filter((t) => typeof survey.counts[t.rest_base] === 'number' && survey.counts[t.rest_base] > 0 && !isPrivateType(t.slug));
+  const inSitemap = new Set(survey.sitemapPaths || []);
   for (const t of types) {
     const items = await all(`/wp/v2/${t.rest_base}`, itemFields);
+    // a custom type none of whose records is in the sitemap is internal (client_logos, banner_slider: their links answer 500)
+    if (!['post', 'page'].includes(t.slug) && inSitemap.size && !items.some((it) => inSitemap.has(restRecordPath(it.link, origin, hosts)))) { log(`REST ${t.rest_base}: ${items.length} skipped (not in the sitemap, not a public type)`); continue; }
     log(`REST ${t.rest_base}: ${items.length}`);
     addMeta(items, t.rest_base);
   }
@@ -139,7 +142,7 @@ if (!crawl) {
     const old = queries[p] || p; // the URL as the old site knows it
     const url = new URL(encodeURI(old), origin).href;
     let res;
-    try { res = await get(url, { tries: 3 }); } catch { crawl.failures.push([old, 'error']); return; }
+    try { res = await get(url, { tries: 3 }); } catch (e) { crawl.failures.push([old, e.redirectLoop ? 'redirect-loop' : 'error']); return; }
     const finalPath = sitePath(res.url, origin, hosts);
     const finalQ = queryPath(res.url, origin, hosts);
     const finalOld = finalQ ? finalQ.from : finalPath;
