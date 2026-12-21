@@ -85,8 +85,25 @@ async function shot(ctx, url) {
     // did not wake it (or woke it late), wait for it — screenshotting before the sheets apply shows unstyled forms/cards on one side only
     if (CSS_WAIT_MS > 0) await page.waitForFunction(() => [...document.querySelectorAll('link[data-pmdelayedstyle]')].every((l) => l.getAttribute('href')), { timeout: CSS_WAIT_MS }).catch(() => {});
     await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
-    // trigger lazy-loaded images, then return to top; freeze animations
-    await page.evaluate(async (cap) => { for (let y = 0; y < Math.min(document.body.scrollHeight, cap); y += 600) { window.scrollTo(0, y); await new Promise((r) => setTimeout(r, 120)); } window.scrollTo(0, 0); }, MAX_CAPTURE);
+    // trigger lazy-loaded images and reveal-on-scroll sections, then return to top; freeze animations.
+    // Reveals make the page grow while we scroll (actuate.agency: 5.2k -> 7.6k px), so keep going until the height has stopped growing
+    // for a few checks at the bottom — stopping at the height seen on the first pass measured different heights depending on timing.
+    // scroll-behavior:auto: a smooth-scrolling theme would still be animating back to the top when the screenshot is taken,
+    // which puts fixed/sticky headers in the middle of the capture.
+    await page.addStyleTag({ content: 'html,body{scroll-behavior:auto!important}' });
+    await page.evaluate(async (cap) => {
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      let y = 0, last = -1, stable = 0;
+      while (y < cap) {
+        window.scrollTo(0, y); await wait(120);
+        const h = document.documentElement.scrollHeight;
+        if (y + 600 < h) { y += 600; continue; }
+        stable = h === last ? stable + 1 : 0; last = h;
+        if (stable >= 3) break;
+        await wait(200);
+      }
+      window.scrollTo(0, 0); await wait(100);
+    }, MAX_CAPTURE);
     // wait until every image actually finished loading (lazy-load needs it), bounded
     await page.waitForFunction(() => [...document.images].every((i) => i.complete), { timeout: 8000 }).catch(() => {});
     const images = await page.evaluate(unloadedImages);
