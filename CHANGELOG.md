@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Fix (#79): images that theme JS builds by string concatenation (`AV2.img + "/warehouse.jpg"`, folder set from PHP) were never downloaded and 404ed on the
+  new site (actuate.agency: 2 images). `"/name.ext"` literals in theme/plugin scripts are now tried in the image folders that already hold downloaded images of the same
+  theme/plugin (plus `assets/img`, `assets/images`, `img`, `images`). Unresolved guesses are dropped silently, not listed in `assets.json` problems.
 - Fix (#76): Bricks headers/footers lost all styling on the new site (nav links default blue, hidden search/contact panels showing, logo over the
   hero). The shell dedup renumbered `id="brxe-xxxxxx"` to `brxe-0, brxe-1…` and stored the renumbered HTML, but Bricks' saved CSS targets those exact
   ids. Ids are now renumbered only to compute the shell hash; the stored shell keeps the real ids of its sample page. outerboxdesign.com sample: avg
