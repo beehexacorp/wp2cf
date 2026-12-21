@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Fix (#76): Bricks headers/footers lost all styling on the new site (nav links default blue, hidden search/contact panels showing, logo over the
+  hero). The shell dedup renumbered `id="brxe-xxxxxx"` to `brxe-0, brxe-1…` and stored the renumbered HTML, but Bricks' saved CSS targets those exact
+  ids. Ids are now renumbered only to compute the shell hash; the stored shell keeps the real ids of its sample page. outerboxdesign.com sample: avg
+  visual diff 12.6% → 8.0%, header identical. Also: an old installed copy of the skill (`~/.claude/skills/wp2cf`) lacked the `bricksData` fix and
+  threw `splideInstances` errors — keep the installed skill in sync with the repo.
 - Multi-slot shells (#49): when what differs between pages of a template is spread over the page wrapper (twentynineteen single posts: featured image + title
   inside `header#masthead`), the shell now has several content slots instead of a content root of `#page` that put header, menu and footer into every page.
   Only used when the single root would leave a shell under 10% of the page; other templates export exactly as before. Design: `docs/multi-slot-shells.md`.
