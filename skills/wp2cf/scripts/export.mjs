@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as cheerio from 'cheerio';
-import { args, basePathOf, get, getJSON, log, readJSON, writeJSON, writeFile, workspace, sitePath, queryPath, relativize, frontmatter, hash, pool, kindOf, shouldDropScript, restRecordPath, isPrivateType, sampleLinksToOrigin, isSampleRun, HEAD_KEEP_META, SLOT_MARK, lcaPath, splitSlots } from '../lib/util.mjs';
+import { args, basePathOf, get, getJSON, log, readJSON, writeJSON, writeFile, workspace, sitePath, queryPath, relativize, denitro, frontmatter, hash, pool, kindOf, shouldDropScript, restRecordPath, isPrivateType, sampleLinksToOrigin, isSampleRun, HEAD_KEEP_META, SLOT_MARK, lcaPath, splitSlots } from '../lib/util.mjs';
 import { Assets, MAX_FILE } from '../lib/assets.mjs';
 
 const a = args();
@@ -152,7 +152,7 @@ if (!crawl) {
     for (const u of survey.sitemapQueries || []) enqueueQuery(queryPath(u, origin, hosts));
   }
   fs.mkdirSync(ws.raw, { recursive: true });
-  let done = 0;
+  let done = 0, nitroBypassed = 0;
   const work = async (p) => {
     const old = queries[p] || p; // the URL as the old site knows it
     const url = new URL(encodeURI(old), origin).href;
@@ -168,7 +168,16 @@ if (!crawl) {
     }
     if (!res.ok) { crawl.failures.push([old, res.status]); return; }
     if (!/text\/html/.test(res.headers.get('content-type') || '')) return;
-    const html = await res.text();
+    let html = await res.text();
+    // NitroPack serves a rewritten page (lazy media, delayed scripts, device-specific CSS); ?nonitro=1 returns the original WordPress page
+    if (/\bNPRL\b|nitrocdn\.com/.test(html)) {
+      try {
+        const u = new URL(res.url); u.searchParams.set('nonitro', '1');
+        const plain = await get(u.href, { tries: 2 });
+        const ph = plain.ok && /text\/html/.test(plain.headers.get('content-type') || '') ? await plain.text() : '';
+        if (ph && !/\bNPRL\b/.test(ph)) { html = ph; nitroBypassed++; }
+      } catch { /* keep the optimized page; denitro() cleans it up */ }
+    }
     const file = `${hash(p)}.html`;
     fs.writeFileSync(path.join(ws.raw, file), html);
     crawl.pages[p] = file;
@@ -180,6 +189,7 @@ if (!crawl) {
     if (++done % 50 === 0) log(`crawled ${done}, queued ${queue.length}, seen ${seen.size}`);
   };
   while (queue.length) await pool(queue.splice(0, queue.length), CONC, work);
+  if (nitroBypassed) log(`NitroPack detected: fetched ${nitroBypassed} page(s) with ?nonitro=1 (original WordPress HTML, no lazy-load/delayed-script rewriting)`);
   // a query the old site ignored (same main content as its base page) is not a page of its own:
   // keep it as an alias of the base page — a static host serves the base page for it anyway
   const mainText = (file) => { const $ = cheerio.load(fs.readFileSync(path.join(ws.raw, file), 'utf8')); $('script, style, noscript, form').remove(); return $('body').text().replace(/\s+/g, ' ').trim(); };
@@ -216,7 +226,7 @@ for (const [to, from] of Object.entries(queryOld)) queryTarget.set(from, to);
 for (const [from, b] of Object.entries(crawl.aliases || {})) queryTarget.set(from, b);
 for (const [from, to] of crawl.redirects) if (from.includes('?') && to.startsWith('/')) queryTarget.set(from, to);
 const resolveQuery = (from) => { let t = queryTarget.get(from); if (t && t.includes('?')) t = queryTarget.get(t); return t && !t.includes('?') ? t : null; };
-const readRaw = (p) => assets.rewriteConcat(fs.readFileSync(path.join(ws.raw, crawl.pages[p]), 'utf8'), new URL(encodeURI(queryOld[p] || p), origin).href);
+const readRaw = (p) => assets.rewriteConcat(denitro(fs.readFileSync(path.join(ws.raw, crawl.pages[p]), 'utf8')), new URL(encodeURI(queryOld[p] || p), origin).href);
 const textOf = (h) => cheerio.load(h || '').text().replace(/\s+/g, ' ').trim();
 const escHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -469,8 +479,10 @@ for (const [k, ps] of groups) {
     let node = rp && rp.length ? nodeAt($, rp) : null;
     if (!node || node.type !== 'tag') node = mainFallback($);
     let body, shellId = null;
+    let fullBody = false;
     if (node === $('body')[0]) {
       body = $('body').html() || '';
+      fullBody = true;
     } else {
       body = $.html(node);
       $(node).replaceWith('<!--WP2CF-CONTENT-->');
@@ -483,7 +495,7 @@ for (const [k, ps] of groups) {
     }
     body = relativize(body, hosts);
     assets.collect(body);
-    pages.set(p, { ...P, body, shellId, $: undefined });
+    pages.set(p, { ...P, body, shellId, fullBody, $: undefined });
   }
 }
 
@@ -529,7 +541,7 @@ for (const [p, c] of pages) {
     bodyClass: c.bodyClass,
     htmlAttrs: c.htmlAttrs,
     bodyAttrs: c.bodyAttrs,
-    shell: c.shellId ?? undefined,
+    shell: c.shellId ?? (c.fullBody ? '-' : undefined), // '-' = body is the whole <body>: render without a shell (a default shell would repeat the header)
     head: c.head,
     foot: c.foot,
     seo: relativize(c.seo, new Set()) || undefined, // raw: absolute URLs stay valid after DNS cutover
