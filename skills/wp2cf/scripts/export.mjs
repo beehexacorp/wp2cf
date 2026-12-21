@@ -323,11 +323,11 @@ function unlazy(html) {
 }
 
 /** Remove page-specific noise so the same theme chrome hashes the same on every page. */
-function normalize(html, title, mode = 'shell', pagePath = '') {
+function normalize(html, title, mode = 'shell', pagePath = '', keepIds = false) {
   let n = 0;
   let out = unlazy(relativize(html, hosts)).replace(/\s+aria-current="page"/g, '')
     .replace(/\s+data-rocket-location-hash="[^"]*"/g, '')                  // WP Rocket: only on pages it has processed
-    .replace(/\bid="brxe-[0-9a-f]{6}"/g, () => `id="brxe-${n++}"`)                // Bricks: random per-render element ids, never targeted by saved CSS/JS
+    .replace(/\bid="brxe-[0-9a-f]{6}"/g, (m) => keepIds ? m : `id="brxe-${n++}"`)   // Bricks element ids: renumbered only to HASH shells; stored shells keep them (saved per-id CSS targets #brxe-xxxxxx)
     .replace(/\bgf_browser_\w+/g, 'gf_browser_chrome')                      // Gravity Forms: class follows the crawler's UA/page
     .replace(/class="([^"]*)"/g, (_, c) => `class="${normClass(c, mode)}"`);
   if (pagePath) // <form action> pointing at the page itself (Gravity Forms in header/footer): same chrome on every page
@@ -456,8 +456,9 @@ for (const [k, ps] of groups) {
       const parts = normalize($('body').html() || '', P.pageTitle, 'shell', P.pagePath).split('<!--WP2CF-CONTENT-->');
       const shellId = hash(parts.join(SLOT_MARK));
       if (!shells[shellId]) {
+        const keep = normalize($('body').html() || '', P.pageTitle, 'shell', P.pagePath, true).split('<!--WP2CF-CONTENT-->'); // original element ids
         // before/after stay empty: a template that predates slots renders no chrome rather than a wrong page. main = slot that gets a body without slots (404)
-        shells[shellId] = { before: '', after: '', parts, main: slots.reduce((b, s, i) => (s.length > slots[b].length ? i : b), 0), sample: p };
+        shells[shellId] = { before: '', after: '', parts: keep.length === parts.length ? keep : parts, main: slots.reduce((b, s, i) => (s.length > slots[b].length ? i : b), 0), sample: p };
         assets.collect(parts.join(''));
       }
       const body = relativize(slots.join(SLOT_MARK), hosts);
@@ -475,7 +476,10 @@ for (const [k, ps] of groups) {
       $(node).replaceWith('<!--WP2CF-CONTENT-->');
       const [before, after = ''] = normalize($('body').html() || '', P.pageTitle, 'shell', P.pagePath).split('<!--WP2CF-CONTENT-->');
       shellId = hash(before + after);
-      if (!shells[shellId]) { shells[shellId] = { before, after, sample: p }; assets.collect(before + after); }
+      if (!shells[shellId]) {
+        const [kb, ka = ''] = normalize($('body').html() || '', P.pageTitle, 'shell', P.pagePath, true).split('<!--WP2CF-CONTENT-->'); // original element ids
+        shells[shellId] = { before: kb, after: ka, sample: p }; assets.collect(kb + ka);
+      }
     }
     body = relativize(body, hosts);
     assets.collect(body);
