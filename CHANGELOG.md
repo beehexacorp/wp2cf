@@ -1,6 +1,15 @@
 # Changelog
 
 ## Unreleased
+- Forms: `telegram` sink (`{ "type": "telegram", "chatId" }`, secret `TELEGRAM_BOT_TOKEN`), no sender domain needed.
+- Fix: duplicate `_redirects` sources (site sitemap list repeating a fixed rule) made the preview deploy fail.
+- Forms: `admin-ajax.php` is a contact-form endpoint, no longer "WordPress login/admin form" (Houzez footer form on oliversuites.com was ignored); forms with no editable input (tel:/wa.me widgets) are `ignored` instead of `unsupported`; Elementor submit wrapper is not an unsupported field; recipient/sender come from `WP2CF_FORMS_TO`/`WP2CF_FORMS_FROM` first.
+- Feature: native WordPress forms (Gravity Forms, Contact Form 7, WPForms, Elementor Forms, plain HTML forms) are converted to a Cloudflare Worker endpoint.
+  `lib/forms.mjs` adapters read the form's public HTML (before hidden inputs are stripped) and write `migration/forms.json`; each form ends as `converted`, `partial`
+  (captcha/Turnstile widget replaced), `unsupported` (conditional logic, multi-step, file upload, payments, plugin without adapter, JS-rendered: left as exported) or `ignored`
+  (login, WooCommerce, GET, posts to another host). `scaffold.mjs` adds `worker/` (+ `forms.config.json`, `send_email` binding, `run_worker_first`) only when forms were converted.
+  Default delivery is Cloudflare Email Service; recipients and options live in `forms.local.json` (kept across re-runs). `verify.mjs` fails on a converted form without a recipient and
+  on an unsupported form that is not acknowledged (with a reason) — never silent. Preview runs in dry-run (no mail) unless `previewSend: true`. Design: `docs/superpowers/specs/2026-12-22-contact-forms-design.md`.
 - Fix (#76): Bricks headers/footers lost all styling on the new site (nav links default blue, hidden search/contact panels showing, logo over the
   hero). The shell dedup renumbered `id="brxe-xxxxxx"` to `brxe-0, brxe-1…` and stored the renumbered HTML, but Bricks' saved CSS targets those exact
   ids. Ids are now renumbered only to compute the shell hash; the stored shell keeps the real ids of its sample page. outerboxdesign.com sample: avg

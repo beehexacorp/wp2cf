@@ -10,6 +10,7 @@ import path from 'node:path';
 import * as cheerio from 'cheerio';
 import { args, basePathOf, get, getJSON, log, readJSON, writeJSON, writeFile, workspace, sitePath, queryPath, relativize, frontmatter, hash, pool, kindOf, shouldDropScript, restRecordPath, isPrivateType, sampleLinksToOrigin, isSampleRun, HEAD_KEEP_META, SLOT_MARK, lcaPath, splitSlots } from '../lib/util.mjs';
 import { Assets, MAX_FILE } from '../lib/assets.mjs';
+import { analyzeForm, applyConversion, FormRegistry, FORM_SCRIPT } from '../lib/forms.mjs';
 
 const a = args();
 if (!a.out) { console.error('usage: export.mjs --out <dir>'); process.exit(2); }
@@ -28,6 +29,7 @@ const basePath = basePathOf(survey.home || survey.input);
 const crawlFile = path.join(ws.root, 'migration/crawl.json');
 let crawl = a['no-crawl'] ? readJSON(crawlFile) : null;
 const SAMPLE = isSampleRun(a, crawl);
+const formRegistry = new FormRegistry();
 const assets = new Assets({ origin, hosts, publicDir: ws.public, concurrency: 8, basePath });
 
 // ---------- 1. REST metadata ----------
@@ -234,14 +236,23 @@ function prepare(p) {
   const $ = cheerio.load(readRaw(p));
   $('#wpadminbar, link[rel=EditURI], link[rel=wlwmanifest], link[rel=pingback], link[rel=shortlink], link[rel="https://api.w.org/"], link[rel=profile], meta[name=generator], link[type="application/json+oembed"], link[type="text/xml+oembed"], link[rel=alternate][type="application/rss+xml"], link[rel=alternate][type="application/atom+xml"]').remove();
   const forms = [];
+  let convertedHere = false;
+  const scriptText = $('script').toArray().map((x) => $(x).html() || '').join('\n');
   $('form').each((_, f) => {
     const $f = $(f);
     const kind = $f.is('.search-form, [role=search]') || $f.find('input[name=s]').length ? 'search' : $f.is('.comment-form, #commentform') ? 'comment' : 'form';
     if (kind === 'comment') { const r = $f.closest('#respond, .comment-respond'); (r.length ? r : $f).remove(); return; }
-    if (kind !== 'search') $f.find('input[type=hidden]').remove(); // nonces/post ids: useless statically, break dedupe
+    let res;
+    if (kind === 'form') { // before the hidden inputs go: adapters read form ids from them
+      res = analyzeForm($, $f, { hosts, scriptText });
+      formRegistry.add(res, p);
+      if (res.status === 'converted' || res.status === 'partial') { applyConversion($, $f, res); convertedHere = true; }
+    }
+    if (kind !== 'search') $f.find('input[type=hidden]:not([data-wp2cf-keep])').remove(); // nonces/post ids: useless statically, break dedupe
     forms.push(`${kind}:${($f.attr('id') || $f.attr('class') || $f.attr('action') || '').slice(0, 60)}`);
     $f.attr('data-wp2cf-form', kind);
   });
+  if (convertedHere) $('body').append(`<script src="${FORM_SCRIPT}" defer></script>`);
   // links like ?query-9-page=2 would serve the base page on a static host → point them at the exported page
   const pageUrl = new URL(encodeURI(queryOld[p] || p), origin).href;
   $('a[href*="?"]').each((_, el) => {
@@ -541,6 +552,7 @@ writeJSON(path.join(ws.data, 'shells.json'), shells);
 writeJSON(path.join(ws.data, 'fragments.json'), fragments);
 writeJSON(path.join(ws.data, 'taxonomies.json'), terms);
 writeJSON(path.join(ws.data, 'site.json'), { name: survey.name, description: survey.description, origin, lang: survey.lang, basePath, exportedAt: new Date().toISOString() });
+writeJSON(path.join(ws.root, 'migration/forms.json'), formRegistry.toJSON());
 writeJSON(path.join(ws.root, 'migration/index.json'), index.sort((x, y) => x.permalink.localeCompare(y.permalink)));
 writeJSON(path.join(ws.root, 'migration/redirects.json'), crawl.redirects);
 writeJSON(path.join(ws.root, 'migration/failures.json'), crawl.failures);
@@ -581,7 +593,7 @@ const result = {
   crawlTruncated: crawl.truncated || 0,
   restItemsNotCrawled: crawl.sample ? 0 : [...meta.keys()].filter((p) => !pages.has(p)).length,
   sample: crawl.sample ? crawl.sample.targets : undefined,
-  assets: assets.summary(), pagesWithForms: index.filter((i) => i.forms).length,
+  assets: assets.summary(), pagesWithForms: index.filter((i) => i.forms).length, forms: formRegistry.toJSON().counts,
   rootFiles,
 };
 writeJSON(path.join(ws.root, 'migration/export.json'), result);

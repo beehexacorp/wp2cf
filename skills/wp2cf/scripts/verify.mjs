@@ -6,6 +6,7 @@
 // not exported must still be served or redirected (e.g. to the old site), or the check fails as usual.
 import fs from 'node:fs';
 import path from 'node:path';
+import { resolveFormsConfig } from '../lib/forms.mjs';
 import { args, readJSON, writeJSON, workspace, queryPath, cssRefs } from '../lib/util.mjs';
 
 const a = args();
@@ -93,7 +94,7 @@ for (const f of htmlFiles) {
     const targets = m[2] ? m[2].split(',').map((s) => s.trim().split(/\s+/)[0]).filter((s) => s.startsWith('/') && !s.startsWith('//')) : [m[1] || m[3]];
     for (let t of targets) {
       try { t = decodeURI(t.replace(/&amp;/g, '&')); } catch {}
-      if (!t || served(t)) continue;
+      if (!t || served(t) || t.startsWith('/__wp2cf/')) continue; // /__wp2cf/*: answered by the forms Worker, not a file
       if (!broken.has(t)) broken.set(t, []);
       if (!broken.get(t).includes(f) && broken.get(t).length < 3) broken.get(t).push(f);
     }
@@ -111,7 +112,18 @@ for (const f of [...files.keys()].filter((f) => f.endsWith('.css'))) {
 
 const big = [...files].filter(([, s]) => s > 25 * 1024 * 1024).map(([f]) => f);
 const formsPages = readJSON(path.join(ws.root, 'migration/index.json'), []).filter((i) => i.forms).map((i) => i.permalink);
+// Forms: converted forms need a recipient; unsupported ones must be acknowledged (with a reason) in forms.local.json. Never silent.
+const formsDef = readJSON(path.join(ws.root, 'migration/forms.json'), null);
+const formsRes = resolveFormsConfig({ forms: formsDef, local: readJSON(path.join(ws.root, 'forms.local.json'), {}), env: process.env, siteHost: new URL(origin).hostname.replace(/^www\./, '') });
+const formsWorkerOk = !formsRes.convertible || fs.existsSync(path.join(ws.root, 'worker/forms.config.json'));
+const formsFail = formsRes.problems.noSink.length + formsRes.problems.unacknowledged.length + formsRes.problems.badAck.length + (formsWorkerOk ? 0 : 1);
+const formsReport = { converted: formsRes.convertible, ...(formsDef?.counts || {}), noRecipient: formsRes.problems.noSink, unsupportedUnacknowledged: formsRes.problems.unacknowledged, acknowledgementWithoutReason: formsRes.problems.badAck, partial: formsRes.problems.partial, ignored: formsRes.problems.ignored.length, workerConfigMissing: !formsWorkerOk };
+for (const f of formsRes.problems.unacknowledged) console.error(`verify: form NOT converted (${f.plugin}): ${f.reasons.join('; ')} — on ${f.pages.slice(0, 3).join(', ')}. Fix, or acknowledge in forms.local.json: "acknowledged": { "${f.id}": "<reason>" }`);
+for (const f of formsRes.problems.noSink) console.error(`verify: form ${f} has no recipient: set "to" in forms.local.json (or WP2CF_FORMS_TO) and re-run scaffold`);
+if (!formsWorkerOk) console.error('verify: forms were converted but worker/forms.config.json is missing: run scaffold.mjs');
+for (const f of formsRes.problems.partial) console.error(`verify: warning, form ${f.id} converted with losses: ${f.reasons.join('; ')}`);
 const result = {
+  forms: formsReport,
   oldUrls: oldPaths.size,
   oldUrlsServed: oldPaths.size - missingOld.length,
   coverage: oldPaths.size ? +(100 * (oldPaths.size - missingOld.length) / oldPaths.size).toFixed(2) : 0,
@@ -133,4 +145,4 @@ const result = {
 writeJSON(path.join(ws.root, 'migration/verify.json'), result);
 console.log(JSON.stringify({ ...result, missingOld: result.missingOld.slice(0, 20), brokenSample: result.brokenSample.slice(0, 20) }, null, 2));
 if (result.partial) console.error(`verify: partial export allowed: ${crawl.truncated} URLs were not crawled; they must redirect before go-live (not a production-ready result)`);
-process.exit(missingOld.length || (!crawl.sample && queryLinks.size) || (crawl.truncated && !a['allow-partial']) || big.length || !result.fileLimitOk ? 1 : 0);
+process.exit(formsFail || missingOld.length || (!crawl.sample && queryLinks.size) || (crawl.truncated && !a['allow-partial']) || big.length || !result.fileLimitOk ? 1 : 0);

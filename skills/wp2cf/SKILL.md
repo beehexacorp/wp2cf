@@ -104,8 +104,25 @@ verify and compare results.
 4. **Things a static site cannot do** — handle each one, never drop silently:
    - external embeds (`externalEmbeds` in survey.json: HubSpot, Typeform, Calendly, …) keep working statically: add
      them to the go-live re-test list, no replacement needed;
-   - forms (`pagesWithForms`, elements marked `data-wp2cf-form`): propose a replacement (a Worker endpoint that
-     emails/forwards submissions, or a form service); site search (`?s=`) → Pagefind or remove; comments →
+   - forms: `export.mjs` already converts what it can (Gravity, CF7, WPForms, Elementor, plain HTML) to the Worker in `worker/`
+     and writes `migration/forms.json` (status per form: converted / partial / unsupported / ignored, with reasons). Never leave
+     this silent: read `forms.json`, then
+     1. recipient / sender come from the environment, not from questions: `WP2CF_FORMS_TO` (comma list) and `WP2CF_FORMS_FROM`
+        (default `forms@<domain>`), set in the shell or in `~/.config/wp2cf/env` (sourced by `run.sh`). Never delete or overwrite them. A
+        value in `forms.local.json` (`to`, `from`, per form `forms.<id>.to`) wins over the env. Ask the user ONLY when no recipient is
+        configured anywhere (env empty and no `to`), and then write the answer to `<ws>/forms.local.json`, never into the repo.
+        Everything else you decide yourself and report: confirmation text (keep the site's wording or a neutral default), no Turnstile unless
+        asked, `previewSend: false`, widgets without inputs are already `ignored`. Schema: `{ "to": "…", "from": "…", "confirmation": "…",
+        "forms": { "<id>": { "to": "…" } }, "previewSend": false, "acknowledged": { "<unsupported id>": "reason" },
+        "sinks": [{ "type": "webhook", "url": "…" }] }`. Telegram: `{ "type": "telegram", "chatId": "…" }` plus
+        `npx wrangler secret put TELEGRAM_BOT_TOKEN [--env preview]` (never write the token to a file; no sender domain needed, no dry-run);
+     2. default delivery is Cloudflare Email Service (`send_email` binding): the `from` domain must be onboarded
+        (`npx wrangler email sending list` / `enable <domain>`; its zone must be in the account); on the Workers Free plan mail only reaches
+        verified destination addresses. Preview runs dry-run (accepts + logs, no mail) until then; tell the user;
+     3. Turnstile: `wrangler secret put TURNSTILE_SECRET` and set var `TURNSTILE_SITEKEY` (the Worker serves the widget);
+     4. every `unsupported` form: tell the user what is lost and why, then fix it by hand or acknowledge it in `forms.local.json` with a reason;
+        `verify.mjs` fails until each one is handled. `partial` forms: report what was replaced. Re-run `scaffold.mjs` after editing `forms.local.json`;
+   - site search (`?s=`) → Pagefind or remove; comments →
      existing ones stay as static HTML, new comments are off;
    - WooCommerce cart/checkout, memberships, logins → cannot be migrated; tell the user before going further;
    - files > 25 MB (`assetsLeftOnOrigin`) → an R2 bucket + redirect, or another host;
