@@ -132,7 +132,11 @@ const adapters = {
     else if ($f.find('.gfield--type-captcha, .g-recaptcha, .h-captcha').length) partial.push('captcha widget removed (replaced by honeypot, optional Turnstile)');
     return { id, title: txt($, $f.closest('.gform_wrapper').find('.gform_title').first()) || undefined, un, partial,
       keepHidden: (n) => /^input_\d+(\.\d+)?$/.test(n), skip: '[name^=gform_], [name^=state_], [name^=is_submit_], [name=version_hash], [name=gform_unique_id]',
-      clean: ($f2) => { $f2.removeAttr('onsubmit').removeAttr('target'); } };
+      clean: ($f2) => {
+        $f2.removeAttr('onsubmit').removeAttr('target');
+        // inline handlers call Gravity's scripts, which are not copied
+        for (const a of ['onclick', 'onkeypress']) $f2.find(`[${a}*="gform"], [${a}*="gf_submitting"]`).removeAttr(a);
+      } };
   },
   cf7($, $f) {
     const id = $f.find('input[name=_wpcf7]').attr('value') || null;
@@ -184,6 +188,8 @@ export function analyzeForm($, $f, ctx) {
   }
   // UI widget, not a form: no editable input at all (call/WhatsApp toggles with tel:/wa.me links, buttons, labels). Reported as ignored, not silently dropped.
   if (!plugin && !$f.find('input:not([disabled]):not([type=hidden]):not([type=submit]):not([type=button]), select, textarea').length && ($f.find('a[href]').length || $f.text().trim())) return ign('static widget: no input fields (links/buttons only)');
+  // a lone dropdown / checkbox with no submit button is a filter or switcher driven by the theme's script
+  if (!plugin && $f.find('select, input[type=checkbox], input[type=radio]').length && !$f.find('[type=submit], [type=image], button:not([type]), textarea, input:not([type]), input[type=text], input[type=email], input[type=tel], input[type=search], input[type=url], input[type=number]').length) return ign('filter or switcher control: no submit button and nothing to type');
   const ad = plugin ? adapters[plugin]($, $f, ctx) : { id: null, un: [], partial: [], keepHidden: () => false, skip: '', clean: () => {} };
   const { fields, honeypots } = extractFields($, $f, { keepHidden: ad.keepHidden, skip: ad.skip });
   const reasons = [...ad.un];

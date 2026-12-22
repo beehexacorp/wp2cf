@@ -56,6 +56,9 @@ async function verifyTurnstile(env, token, ip) {
   return !!j.success;
 }
 
+// the export rewrites links in the pages (absolute ↔ relative), also inside choice values such as a consent label
+const choiceKey = (v) => v.replace(/(href=["'])https?:\/\/[^/"']+/gi, '$1');
+
 function validate(def, data) {
   const errors = [];
   const values = [];
@@ -66,8 +69,8 @@ function validate(def, data) {
     if (empty) continue;
     if (f.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v[0])) { errors.push(`${f.label || f.name} must be a valid email`); continue; }
     if (f.options?.length && f.type !== 'hidden') {
-      const ok = new Set(f.options.map((o) => o.value));
-      if (v.some((x) => !ok.has(x))) { errors.push(`${f.label || f.name} has an invalid choice`); continue; }
+      const ok = new Set(f.options.map((o) => choiceKey(o.value)));
+      if (v.some((x) => !ok.has(choiceKey(x)))) { errors.push(`${f.label || f.name} has an invalid choice`); continue; }
     }
     values.push({ name: f.name, label: f.label || f.name, type: f.type, value: v.join(', ') });
   }

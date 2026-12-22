@@ -89,6 +89,19 @@ test('known plugin without adapter is unsupported; JS-rendered (no fields) unsup
   assert.equal(run('<form method="post"><input name="n"><input name="e" type="email"></form>').r.status, 'converted'); // plain HTML form
 });
 
+test('a filter dropdown is not a contact form; Gravity inline handlers for dropped scripts are removed', () => {
+  const load = (html) => { const $ = cheerio.load(html); return { $, $f: $('form'), res: analyzeForm($, $('form'), { hosts: new Set(['x.test']) }) }; };
+  const filter = load('<form method="post" action="" id="filter-blog"><select name="cat"><option value="">All</option><option value="1">News</option></select></form>');
+  assert.equal(filter.res.status, 'ignored');
+  assert.match(filter.res.reasons[0], /filter/);
+  // a form with something to type into stays convertible, even when its button is type="button" (click-driven AJAX)
+  assert.equal(load('<form method="post"><input name="email" type="email"><button type="button">Send</button></form>').res.status, 'converted');
+  const g = load('<form method="post" id="gform_2"><input name="input_1" type="text"><button type="submit" onclick="gform.submission.handleButtonClick(this);" onkeypress="if(event.keyCode==13){window[&quot;gf_submitting_2&quot;]=true;}">Send</button></form>');
+  applyConversion(g.$, g.$f, g.res);
+  assert.equal(g.$('button').attr('onclick'), undefined);
+  assert.equal(g.$('button').attr('onkeypress'), undefined);
+});
+
 test('ids are stable per form and shared across pages', () => {
   const a = run(GF()).r, b = run(GF()).r;
   assert.equal(a.id, b.id);
@@ -154,6 +167,13 @@ test('Worker: validates, blocks cross-origin and honeypot, sends email with repl
   const dry = await worker.fetch(new Request(`https://example.com/__wp2cf/forms/${r.id}`, { method: 'POST', body: new URLSearchParams({ 'input_1.3': 'A', input_2: 'a@b.co' }), headers: { origin: 'https://example.com', accept: 'application/json' } }), { ...env, FORMS_DRY_RUN: '1' });
   assert.equal(dry.status, 200);
   assert.equal(sent.length, 1);
+});
+
+test('Worker: a choice whose value holds a link still validates after the export rewrote the link', async () => {
+  const worker = await loadWorker({ forms: { c: { id: 'c', fields: [{ name: 'ok', type: 'checkbox', label: 'Privacy', options: [{ value: 'I read the <a href="https://old.test/privacy/">policy</a>' }] }], sinks: [{ type: 'email', to: ['a@b.co'], from: 'f@b.co' }] } } });
+  const post = (v) => worker.fetch(new Request('https://example.com/__wp2cf/forms/c', { method: 'POST', body: new URLSearchParams({ ok: v }), headers: { origin: 'https://example.com', accept: 'application/json' } }), { FORMS_DRY_RUN: '1' });
+  assert.equal((await post('I read the <a href="/privacy/">policy</a>')).status, 200);
+  assert.equal((await post('something else')).status, 422);
 });
 
 test('telegram sink posts plain text to the bot API and fails loudly', async (t) => {

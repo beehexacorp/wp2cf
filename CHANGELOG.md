@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Fix: a consent checkbox whose value contains a link was rejected ("invalid choice") because the export had rewritten the link.
+- Fix: a filter dropdown without a submit button is no longer converted as a contact form; Gravity inline `onclick`/`onkeypress` handlers that call dropped scripts are removed.
 - Fix: a converted form was sent twice when the theme's own submit script was copied too (Houzez on oliversuites.com: two requests per click, spinner never stopped). The client script now takes the submit at window capture and stops other handlers. Existing workspaces keep their old `worker/index.mjs`: copy the new one over.
 - Forms: `telegram` sink (`{ "type": "telegram", "chatId" }`, secret `TELEGRAM_BOT_TOKEN`), no sender domain needed.
 - Fix: duplicate `_redirects` sources (site sitemap list repeating a fixed rule) made the preview deploy fail.
