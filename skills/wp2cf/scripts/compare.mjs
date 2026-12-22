@@ -123,7 +123,9 @@ async function shot(ctx, url) {
         if (a > 0.05 && a < 0.95 && r.width >= innerWidth * 0.9 && r.height >= innerHeight * 0.9 && !(e.innerText || '').trim() && !e.querySelector('img,video,canvas,svg,iframe')) e.style.setProperty('display', 'none', 'important');
       }
     });
-    await page.addStyleTag({ content: '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}' });
+    // content-visibility:auto (actuate.agency sections) leaves everything outside the viewport unpainted in a fullPage screenshot taken from
+    // scrollY 0: the old site's mobile capture was blank below ~2.6k px while the new one (no such rule) rendered, a ~10% bogus diff
+    await page.addStyleTag({ content: '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important;content-visibility:visible!important}' });
     await page.waitForTimeout(600);
     const h = await page.evaluate(() => document.documentElement.scrollHeight);
     // capture the WHOLE page (was: top 5000 px only, which hid every break below the fold)
