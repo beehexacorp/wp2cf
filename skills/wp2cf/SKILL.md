@@ -119,6 +119,8 @@ verify and compare results.
      2. default delivery is Cloudflare Email Service (`send_email` binding): the `from` domain must be onboarded
         (`npx wrangler email sending list` / `enable <domain>`; its zone must be in the account); on the Workers Free plan mail only reaches
         verified destination addresses. Preview runs dry-run (accepts + logs, no mail) until then; tell the user;
+     Then submit every converted form **in a browser** with POSTs stubbed (nothing reaches the site or your inbox): exactly one request per
+        click, to `/__wp2cf/forms/…`, no stuck spinner, readable message, no JS error. Calling the Worker with `curl` does not test this.
      3. Turnstile: `wrangler secret put TURNSTILE_SECRET` and set var `TURNSTILE_SITEKEY` (the Worker serves the widget);
      4. every `unsupported` form: tell the user what is lost and why, then fix it by hand or acknowledge it in `forms.local.json` with a reason;
         `verify.mjs` fails until each one is handled. `partial` forms: report what was replaced. Re-run `scaffold.mjs` after editing `forms.local.json`;

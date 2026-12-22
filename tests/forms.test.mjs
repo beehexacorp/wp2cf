@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import * as cheerio from '../skills/wp2cf/node_modules/cheerio/dist/esm/index.js';
 import { analyzeForm, applyConversion, FormRegistry, resolveFormsConfig } from '../skills/wp2cf/lib/forms.mjs';
@@ -175,4 +176,36 @@ test('telegram sink posts plain text to the bot API and fails loudly', async (t)
   assert.equal((await post({ TELEGRAM_BOT_TOKEN: 'T' })).status, 502);
   assert.equal((await post({})).status, 502);
   assert.equal(calls.length, 2);
+});
+
+test('client script sends a converted form exactly once, even with a theme submit handler', async (t) => {
+  const require = createRequire(new URL('../skills/wp2cf/package.json', import.meta.url));
+  let browser;
+  try { browser = await require('playwright').chromium.launch(); } catch { return t.skip('Playwright or its Chromium is not installed'); }
+  t.after(() => browser.close());
+  const src = fs.readFileSync(new URL('../skills/wp2cf/template/worker/index.mjs', import.meta.url), 'utf8');
+  const client = src.slice(src.indexOf('const CLIENT = `') + 16, src.indexOf('})();`;') + 5);
+  const page = await browser.newPage();
+  const posts = [];
+  await page.route('**/*', (r) => {
+    const { pathname } = new URL(r.request().url());
+    if (r.request().method() === 'POST') { posts.push(pathname); return r.fulfill({ contentType: 'application/json', body: '{"ok":true,"message":"sent"}' }); }
+    if (pathname === '/forms.js') return r.fulfill({ contentType: 'application/javascript', body: client });
+    if (pathname === '/__wp2cf/forms/config') return r.fulfill({ contentType: 'application/json', body: '{}' });
+    // the theme binds on the form (and on document) before our script, as copied WordPress JS does
+    return r.fulfill({ contentType: 'text/html', body: `<form action="/__wp2cf/forms/a" method="post" data-wp2cf-form-id="a"><input name="n" value="x"><button type="submit"><i class="houzez-loader-js"></i>Send</button><div class="ele-form-messages" style="display:none"></div></form>
+<form action="/other" id="other"><button type="submit">Other</button></form>
+<script>window.themeRuns=0;for (const el of [document.querySelector('form'), document, window]) el.addEventListener('submit', (e) => { e.preventDefault(); window.themeRuns++; if (el !== window && e.target.dataset.wp2cfFormId) fetch('/theme-ajax', { method: 'POST' }); });</script>
+<script src="/forms.js"></script>` });
+  });
+  await page.goto('https://example.com/');
+  await page.click('[data-wp2cf-form-id] button');
+  await page.waitForSelector('.ele-form-messages .alert-success'); // the theme's own message box and classes
+  assert.equal(await page.locator('.houzez-loader-js.loader-show').count(), 0);
+  await page.waitForTimeout(200);
+  assert.deepEqual(posts, ['/__wp2cf/forms/a']);
+  assert.equal(await page.evaluate(() => window.themeRuns), 0);
+  // forms we did not convert keep their own handlers
+  await page.click('#other button');
+  assert.equal(await page.evaluate(() => window.themeRuns), 2);
 });

@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Fix: a converted form was sent twice when the theme's own submit script was copied too (Houzez on oliversuites.com: two requests per click, spinner never stopped). The client script now takes the submit at window capture and stops other handlers. Existing workspaces keep their old `worker/index.mjs`: copy the new one over.
 - Forms: `telegram` sink (`{ "type": "telegram", "chatId" }`, secret `TELEGRAM_BOT_TOKEN`), no sender domain needed.
 - Fix: duplicate `_redirects` sources (site sitemap list repeating a fixed rule) made the preview deploy fail.
 - Forms: `admin-ajax.php` is a contact-form endpoint, no longer "WordPress login/admin form" (Houzez footer form on oliversuites.com was ignored); forms with no editable input (tel:/wa.me widgets) are `ignored` instead of `unsupported`; Elementor submit wrapper is not an unsupported field; recipient/sender come from `WP2CF_FORMS_TO`/`WP2CF_FORMS_FROM` first.

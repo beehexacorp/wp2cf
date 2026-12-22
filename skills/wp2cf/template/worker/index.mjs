@@ -12,17 +12,27 @@ const CLIENT = `(function(){
 if(window.__wp2cfForms)return;window.__wp2cfForms=1;
 var KEY='__wp2cf_ts';
 function msgBox(f){var m=f.parentNode.querySelector('[data-wp2cf-msg="'+f.getAttribute('data-wp2cf-form-id')+'"]');if(!m){m=document.createElement('div');m.setAttribute('data-wp2cf-msg',f.getAttribute('data-wp2cf-form-id'));m.setAttribute('role','status');m.style.cssText='margin:1em 0;padding:.75em 1em;border:1px solid;border-radius:4px';f.parentNode.insertBefore(m,f.nextSibling);}return m;}
-function show(f,ok,t){var m=msgBox(f);m.textContent=t;m.style.borderColor=ok?'#2e7d32':'#c62828';m.style.color=ok?'#1b5e20':'#b71c1c';m.hidden=false;}
+// Keep the look of the original site: use the theme's own message box and loader where the form has them (Houzez).
+function loader(f,on){var l=f.querySelector('.houzez-loader-js');if(l)l.classList.toggle('loader-show',on);}
+function show(f,ok,t){var own=f.querySelector('.ele-form-messages');if(own){var a=document.createElement('div');a.className='alert alert-dismissible fade show '+(ok?'alert-success':'alert-danger');a.setAttribute('role','alert');var i=document.createElement('i');i.className='houzez-icon me-1 '+(ok?'icon-check-circle-1':'icon-remove-circle');a.appendChild(i);a.appendChild(document.createTextNode(' '+t));own.textContent='';own.appendChild(a);own.style.display='block';return;}var m=msgBox(f);m.textContent=t;m.style.borderColor=ok?'#2e7d32':'#c62828';m.style.color=ok?'#1b5e20':'#b71c1c';m.hidden=false;}
 function loadTs(site,cb){if(window.turnstile)return cb();var s=document.createElement('script');s.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';s.async=true;s.onload=cb;document.head.appendChild(s);}
+function send(f){
+  // a jQuery Validate instance set up by the theme still marks invalid fields, as it did before
+  var $=window.jQuery;if($&&$.fn.validate&&$(f).data('validator')&&!$(f).valid())return;
+  var btn=f.querySelector('[type=submit]');if(btn&&btn.disabled)return;if(btn)btn.disabled=true;
+  var own=f.querySelector('.ele-form-messages');if(own)own.style.display='none';loader(f,true);
+  fetch(f.getAttribute('action'),{method:'POST',body:new FormData(f),headers:{Accept:'application/json'}}).then(function(r){return r.json().catch(function(){return{ok:false,error:'Unexpected response'};});}).then(function(j){
+    if(j.ok){show(f,true,j.message);f.reset();if(window.turnstile)try{window.turnstile.reset();}catch(_){}}else show(f,false,j.error||'Could not send, please try again.');
+  }).catch(function(){show(f,false,'Network error, please try again.');}).then(function(){loader(f,false);if(btn)btn.disabled=false;});
+}
+// This script owns the submit of a converted form. The theme's and plugins' own handlers are copied with the site and
+// would send it a second time (Houzez: jQuery validate + ajaxSubmit), so the event is taken at window capture, before theirs.
+window.addEventListener('submit',function(e){
+  var f=e.target;if(!f.getAttribute||!f.getAttribute('data-wp2cf-form-id'))return;
+  e.preventDefault();e.stopImmediatePropagation();send(f);
+},true);
 function init(f,site){
   if(site){var d=document.createElement('div');d.className='wp2cf-turnstile';var sub=f.querySelector('[type=submit]');(sub&&sub.parentNode?sub.parentNode:f).insertBefore(d,sub||null);loadTs(site,function(){window.turnstile.render(d,{sitekey:site});});}
-  f.addEventListener('submit',function(e){
-    e.preventDefault();
-    var btn=f.querySelector('[type=submit]');if(btn)btn.disabled=true;
-    fetch(f.action,{method:'POST',body:new FormData(f),headers:{Accept:'application/json'}}).then(function(r){return r.json().catch(function(){return{ok:false,error:'Unexpected response'};}).then(function(j){return{r:r,j:j};});}).then(function(x){
-      if(x.j.ok){show(f,true,x.j.message);f.reset();if(window.turnstile)try{window.turnstile.reset();}catch(_){}}else show(f,false,x.j.error||'Could not send, please try again.');
-    }).catch(function(){show(f,false,'Network error, please try again.');}).then(function(){if(btn)btn.disabled=false;});
-  });
 }
 fetch('/__wp2cf/forms/config',{headers:{Accept:'application/json'}}).then(function(r){return r.json();}).catch(function(){return{};}).then(function(c){
   [].forEach.call(document.querySelectorAll('form[data-wp2cf-form-id]'),function(f){init(f,c.turnstileSitekey);});
