@@ -5,6 +5,9 @@
   although both sides end at the same height once settled). Reveal-on-scroll sections make the page grow while it is scrolled; the scroll loop stopped at the height it saw
   first. It now keeps scrolling until the height has been stable for 3 checks at the bottom. Also `scroll-behavior:auto` before scrolling back to the top, so a smooth-scrolling theme
   is not still animating when the screenshot is taken (fixed/sticky headers ended up mid-page). Actuate sample: all 6 page heights now equal.
+  Scroll step is now a third of the viewport with 250 ms per step (was 600 px / 150 ms): on actuate.agency the fast scroll revealed 4 of 24 reveal-on-scroll sections, the slow one all 24, so
+  which cards showed depended on timing. Fixed elements whose text is about cookies/consent (banners, modals) are hidden on both sides before the screenshot: their dimming backdrop turned a
+  whole hero red in the diff (outerboxdesign.com).
 - Fix (#76): Bricks headers/footers lost all styling on the new site (nav links default blue, hidden search/contact panels showing, logo over the
   hero). The shell dedup renumbered `id="brxe-xxxxxx"` to `brxe-0, brxe-1…` and stored the renumbered HTML, but Bricks' saved CSS targets those exact
   ids. Ids are now renumbered only to compute the shell hash; the stored shell keeps the real ids of its sample page. outerboxdesign.com sample: avg
