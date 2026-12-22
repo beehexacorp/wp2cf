@@ -114,7 +114,13 @@ async function shot(ctx, url) {
     await page.evaluate(() => {
       const re = /\bcookies?\b|\bconsent\b|we value your privacy|privacy (settings|preferences)/i;
       for (const e of document.querySelectorAll('body *')) {
-        if (getComputedStyle(e).position === 'fixed' && re.test(e.innerText || e.getAttribute('aria-label') || '')) e.style.setProperty('display', 'none', 'important');
+        const cs = getComputedStyle(e);
+        if (cs.position !== 'fixed') continue;
+        if (re.test(e.innerText || e.getAttribute('aria-label') || '')) { e.style.setProperty('display', 'none', 'important'); continue; }
+        // the dimming backdrop of a modal is a separate empty element: near full-viewport, translucent background, no text/media inside
+        const m = /rgba?\(([^)]+)\)/.exec(cs.backgroundColor); const a = m ? (m[1].split(',')[3] === undefined ? 1 : +m[1].split(',')[3]) : 0;
+        const r = e.getBoundingClientRect();
+        if (a > 0.05 && a < 0.95 && r.width >= innerWidth * 0.9 && r.height >= innerHeight * 0.9 && !(e.innerText || '').trim() && !e.querySelector('img,video,canvas,svg,iframe')) e.style.setProperty('display', 'none', 'important');
       }
     });
     await page.addStyleTag({ content: '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}' });
