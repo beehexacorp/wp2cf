@@ -251,6 +251,30 @@ const SPAM_PROTECTION = [
 export const spamProtection = (formHtml, scripts = []) =>
   SPAM_PROTECTION.filter(([, inForm, inSrc]) => inForm.test(formHtml) || scripts.some((s) => inSrc.test(s))).map(([name]) => name);
 
+// Cloudflare email protection: the old zone serves addresses encoded and a script of that zone decodes them in the browser. A
+// static copy has no decoder, so do its job here. Format: hex bytes, the first one is the XOR key for the rest.
+const cfDecode = (hex = '') => {
+  if (!/^([0-9a-f]{2}){2,}$/i.test(hex)) return '';
+  const [key, ...bytes] = hex.match(/../g).map((h) => parseInt(h, 16));
+  return Buffer.from(bytes.map((b) => b ^ key)).toString('utf8');
+};
+/** Decodes in place; returns how many addresses (text or link) were restored. */
+export function decodeCfEmails($) {
+  let n = 0;
+  $('a[href*="/cdn-cgi/l/email-protection#"]').each((_, el) => {
+    const to = cfDecode($(el).attr('href').split('#')[1]);
+    if (to) { $(el).attr('href', `mailto:${to}`); n++; }
+  });
+  $('.__cf_email__[data-cfemail]').each((_, el) => {
+    const text = cfDecode($(el).attr('data-cfemail'));
+    if (!text) return;
+    if (!$(el).closest('a[href^="mailto:"]').length) n++; // text of a link just restored is the same address
+    $(el).replaceWith($('<b>').text(text).contents());
+  });
+  if (n && !$('[data-cfemail], a[href*="/cdn-cgi/l/email-protection#"]').length) $('script[src*="/cloudflare-static/email-decode"]').remove();
+  return n;
+}
+
 // Font Awesome Kits can be locked to the live domain: they answer 403 on localhost and preview hosts.
 export function isFontAwesomeKitHost(url) {
   try { return /^(kit|ka-[a-z])\.fontawesome\.com$/.test(new URL(url).hostname); } catch { return false; }
