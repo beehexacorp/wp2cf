@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Fix: Gravity Forms and Akismet spam traps were converted into real form fields (actuate.agency: 26 of 26 forms), so bots got through and their text landed in the message. Traps are now recognised through their wrappers, and the Worker checks all of them, not only the first. Existing workspaces: re-run the export and copy the new `worker/index.mjs`.
 - Fix (#19, #89, #94): files that JavaScript asks for while the page runs (Elementor/webpack chunks, ES module imports, consent scripts) were never
   downloaded. export.mjs now loads the homepage and one page per template in Chromium, scrolls, and downloads what they request (`--no-browser` skips it). Requests other than GET are blocked during these visits.
 - Fix (#87): embeds that render next to their own `<script>` (HubSpot forms without `target` and their `hsforms.net` loader, `document.write`) are no longer moved to the end of `<body>`, so the form stays in its column instead of appearing under the footer (silkcommerce.com, swankyagency.com: all 6 compare heights now equal).
