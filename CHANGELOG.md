@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Fix (#19, #89, #94): files that JavaScript asks for while the page runs (Elementor/webpack chunks, ES module imports, consent scripts) were never
+  downloaded. export.mjs now loads the homepage and one page per template in Chromium, scrolls, and downloads what they request (`--no-browser` skips it). Requests other than GET are blocked during these visits.
 - Fix (#87): embeds that render next to their own `<script>` (HubSpot forms without `target` and their `hsforms.net` loader, `document.write`) are no longer moved to the end of `<body>`, so the form stays in its column instead of appearing under the footer (silkcommerce.com, swankyagency.com: all 6 compare heights now equal).
 - Fix: a consent checkbox whose value contains a link was rejected ("invalid choice") because the export had rewritten the link.
 - Fix: a filter dropdown without a submit button is no longer converted as a contact form; Gravity inline `onclick`/`onkeypress` handlers that call dropped scripts are removed.
