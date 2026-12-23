@@ -113,3 +113,25 @@ test('webpack runtime chunks (Elementor webpack.runtime.min.js) are downloaded n
     assert.deepEqual([...b.seen.keys()], ['/wp-content/plugins/other/plain.min.js']);
   } finally { srv.close(); }
 });
+
+test('#79 images built by JS string concatenation ("/name.jpg" literal in theme JS) are downloaded from the theme image folder', async () => {
+  const T = '/wp-content/themes/acme';
+  const files = {
+    [`${T}/assets/js/app.min.js`]: 'var A={img:"x"};el.src=A.img+"/warehouse.jpg";el.src=A.img+"/nope.png";var u="/robots.txt"',
+    [`${T}/assets/img/logo.png`]: 'logo',            // referenced by the page: tells us the folder
+    [`${T}/assets/img/warehouse.jpg`]: 'warehouse', // only named in the JS
+    '/wp-content/plugins/other/img/warehouse.jpg': 'must-not-be-fetched',
+  };
+  const hits = [];
+  const srv = http.createServer((req, res) => { hits.push(req.url); const b = files[req.url]; res.writeHead(b ? 200 : 404); res.end(b || 'no'); });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const publicDir = tmp('wp2cf-jsimg-');
+  try {
+    const a = new Assets({ origin: `http://127.0.0.1:${srv.address().port}`, hosts: new Set(['127.0.0.1']), publicDir, basePath: '/' });
+    a.collect(`<script src="${T}/assets/js/app.min.js"></script><img src="${T}/assets/img/logo.png">`);
+    await a.flush();
+    assert.ok(fs.existsSync(path.join(publicDir, T, 'assets/img/warehouse.jpg')), 'warehouse.jpg downloaded');
+    assert.deepEqual(a.problems(), [], 'unresolved guesses (nope.png) are not reported as problems');
+    assert.ok(!hits.includes('/wp-content/plugins/other/img/warehouse.jpg'), 'only the same theme is searched');
+  } finally { srv.close(); }
+});

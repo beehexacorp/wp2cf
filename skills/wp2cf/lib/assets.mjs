@@ -10,6 +10,8 @@ export const MAX_FILE = 25 * 1024 * 1024; // Workers static assets per-file limi
 export class Assets {
   constructor({ origin, hosts, publicDir, concurrency = 8, basePath = '/' }) {
     Object.assign(this, { origin, hosts, publicDir, concurrency, basePath });
+    this.guessed = new Set(); // speculative paths (image names found in theme JS): a 404 there is not a problem
+    this.jsImages = new Map(); // theme/plugin root -> image file names seen as "/name.ext" literals in its JS
     this.seen = new Map(); // path -> status ('ok' | 'missing[:code|:redirect-loop]' | 'too-large' | 'error')
     this.queue = new Set();
     this.sources = new Map(); // static path -> URL to download it from, when they differ (concatenated files)
@@ -58,11 +60,46 @@ export class Assets {
   }
 
   async flush() {
-    while (this.queue.size) {
-      const batch = [...this.queue];
-      this.queue.clear();
-      await pool(batch, this.concurrency, (p) => this.fetchOne(p));
+    for (;;) {
+      while (this.queue.size) {
+        const batch = [...this.queue];
+        this.queue.clear();
+        await pool(batch, this.concurrency, (p) => this.fetchOne(p));
+      }
+      this.guessJsImages(); // after the queue drained, so the theme's known image folders are known
+      if (!this.queue.size) break;
     }
+  }
+
+  /** Theme JS often builds image URLs by concatenation (`AV2.img + "/warehouse.jpg"`, with the folder set from PHP): no HTML or CSS
+   *  mentions them, so they were never downloaded and 404 on the new site (#79). For every "/name.ext" literal found in a theme/plugin
+   *  script, try the folders that already hold images downloaded from the same theme/plugin (plus the usual assets/img names).
+   *  Unresolved guesses are dropped silently: a literal is only a hint. */
+  guessJsImages() {
+    for (const [root, names] of this.jsImages) {
+      this.jsImages.delete(root);
+      const dirs = new Set();
+      for (const [q, v] of this.seen) {
+        if (v === 'ok' && q.startsWith(root + '/') && /\.(jpe?g|png|gif|webp|avif|svg)$/i.test(q)) dirs.add(path.posix.dirname(q));
+      }
+      for (const d of ['assets/img', 'assets/images', 'img', 'images']) dirs.add(`${root}/${d}`);
+      for (const d of dirs) for (const n of names) {
+        const q = `${d}/${n}`;
+        if (this.seen.has(q) || this.queue.has(q) || !this.isAsset(q)) continue;
+        this.guessed.add(q); this.queue.add(q);
+      }
+    }
+  }
+
+  collectJsImages(js, p) {
+    const m0 = /^(\/(?:[^/]+\/)*?wp-content\/(?:themes|plugins)\/[^/]+)\//.exec(p);
+    if (!m0 || js.length > 2e6) return;
+    const names = new Set();
+    for (const m of js.matchAll(/["']\/([\w-][\w.-]*\.(?:jpe?g|png|gif|webp|avif|svg))["']/gi)) names.add(m[1]);
+    if (!names.size || names.size > 60) return; // a long list is a data table, not a few concatenated paths
+    const cur = this.jsImages.get(m0[1]) || new Set();
+    for (const n of names) cur.add(n);
+    this.jsImages.set(m0[1], cur);
   }
 
   async fetchOne(p) {
@@ -70,13 +107,13 @@ export class Assets {
     this.seen.set(p, 'pending');
     const dest = path.join(this.publicDir, p);
     if (fs.existsSync(dest) && !p.endsWith('.css')) {
-      if (p.endsWith('.js')) this.collectChunks(fs.readFileSync(dest, 'utf8'), p); // reruns (--no-crawl) must find the chunks too
+      if (p.endsWith('.js')) { const t = fs.readFileSync(dest, 'utf8'); this.collectChunks(t, p); this.collectJsImages(t, p); } // reruns (--no-crawl) must find the chunks too
       this.seen.set(p, 'ok'); return;
     }
     const url = this.sources.get(p) || new URL(encodeURI(p), this.origin).href;
     try {
       const res = await get(url, { tries: 3 });
-      if (!res.ok) { this.seen.set(p, `missing:${res.status}`); return; }
+      if (!res.ok) { if (this.guessed.has(p)) this.seen.delete(p); else this.seen.set(p, `missing:${res.status}`); return; }
       if (Number(res.headers.get('content-length') || 0) > MAX_FILE) {
         res.body?.cancel(); this.seen.set(p, 'too-large'); log('too large (>25MB), left on origin:', p); return;
       }
@@ -89,10 +126,11 @@ export class Assets {
         fs.writeFileSync(dest, relativize(css, this.hosts));
       } else {
         fs.writeFileSync(dest, buf);
-        if (p.endsWith('.js')) this.collectChunks(buf.toString('utf8'), p);
+        if (p.endsWith('.js')) { const t = buf.toString('utf8'); this.collectChunks(t, p); this.collectJsImages(t, p); }
       }
       this.seen.set(p, 'ok');
     } catch (e) {
+      if (this.guessed.has(p)) { this.seen.delete(p); return; }
       if (e.redirectLoop) { this.seen.set(p, 'missing:redirect-loop'); return; } // origin answers 301 → same URL for a missing file
       this.seen.set(p, 'error');
       log('asset error', p, e.message);
@@ -104,8 +142,16 @@ export class Assets {
    *  never downloaded: the handlers (background slideshow, nav menu, carousel, …) then 404 on the new site and never run.
    *  Chunks sit in the runtime's own directory. */
   collectChunks(js, p) {
-    if (!js.includes('__webpack_require__')) return; // skips the (large) ordinary scripts
     const dir = path.posix.dirname(p);
+    // Elementor 4: frontend.js loads handlers with __elementorLoadChunk("<name>") from <assets>/js/chunks/<name>[.min].js (no hash)
+    if (js.includes('__elementorLoadChunk')) {
+      const suffix = js.match(/js\/chunks\/["']\s*\+\s*\w+\s*\+\s*["']([^"']*)["']/)?.[1] ?? '.js';
+      for (const m of js.matchAll(/__elementorLoadChunk\(\s*["']([\w-]+)["']\s*\)/g)) {
+        const q = path.posix.join(dir, 'chunks', m[1] + suffix);
+        if (this.isAsset(q) && !this.seen.has(q)) this.queue.add(q);
+      }
+    }
+    if (!js.includes('__webpack_require__')) return; // skips the (large) ordinary scripts
     for (const m of js.matchAll(/["']((?:[\w-]+\/)*(?:[\w-]+\.)?[0-9a-f]{16,32}\.(?:bundle\.)?(?:min\.)?js)["']/g)) {
       const q = path.posix.join(dir, m[1]);
       if (this.isAsset(q) && !this.seen.has(q)) this.queue.add(q);

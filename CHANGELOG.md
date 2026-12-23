@@ -13,6 +13,25 @@
   (login, WooCommerce, GET, posts to another host). `scaffold.mjs` adds `worker/` (+ `forms.config.json`, `send_email` binding, `run_worker_first`) only when forms were converted.
   Default delivery is Cloudflare Email Service; recipients and options live in `forms.local.json` (kept across re-runs). `verify.mjs` fails on a converted form without a recipient and
   on an unsupported form that is not acknowledged (with a reason) — never silent. Preview runs in dry-run (no mail) unless `previewSend: true`. Design: `docs/superpowers/specs/2026-12-22-contact-forms-design.md`.
+- Fix (#79): images that theme JS builds by string concatenation (`AV2.img + "/warehouse.jpg"`, folder set from PHP) were never downloaded and 404ed on the
+  new site (actuate.agency: 2 images). `"/name.ext"` literals in theme/plugin scripts are now tried in the image folders that already hold downloaded images of the same
+  theme/plugin (plus `assets/img`, `assets/images`, `img`, `images`). Unresolved guesses are dropped silently, not listed in `assets.json` problems.
+- Fix (#80): compare measured different page heights for the same page depending on timing (actuate.agency home: 7792 vs 5045 px on desktop, 6189 vs 14429 on mobile,
+  although both sides end at the same height once settled). Reveal-on-scroll sections make the page grow while it is scrolled; the scroll loop stopped at the height it saw
+  first. It now keeps scrolling until the height has been stable for 3 checks at the bottom. Also `scroll-behavior:auto` before scrolling back to the top, so a smooth-scrolling theme
+  is not still animating when the screenshot is taken (fixed/sticky headers ended up mid-page). Actuate sample: all 6 page heights now equal.
+  Scroll step is now a third of the viewport with 250 ms per step (was 600 px / 150 ms): on actuate.agency the fast scroll revealed 4 of 24 reveal-on-scroll sections, the slow one all 24, so
+  which cards showed depended on timing. Fixed elements whose text is about cookies/consent (banners, modals) are hidden on both sides before the screenshot: their dimming backdrop turned a
+  whole hero red in the diff (outerboxdesign.com).
+  The empty dimming backdrop of a cookie modal (fixed, near full-viewport, translucent, no text) is hidden too. `content-visibility:auto`
+  sections (actuate.agency) are forced visible before the screenshot: off-screen sections were not painted in a fullPage capture from
+  scrollY 0, so the old site's mobile screenshot was blank below ~2.6k px and the page counted ~10% different.
+- Fix (#78): NitroPack-optimised sites (oom.com.sg) migrated with truncated pages, a mobile menu that never collapsed and 28% visual diff. Three causes:
+  (1) NitroPack rewrites the HTML the crawler sees (CDN asset URLs, lazy-load attrs, scripts hidden behind `<template>` markers, desktop-only CSS) — the crawl
+  now refetches such pages with `?nonitro=1` (the original WordPress HTML), and `denitro()` in `lib/util.mjs` cleans up what still comes through;
+  (2) Elementor 4 lazy-loads handlers from unhashed `js/chunks/<name>.js` files that were never downloaded (404s) — `collectChunks` now follows `__elementorLoadChunk("name")`;
+  (3) a template with a single sample page has nothing to diff, its body is the whole `<body>`, and the default shell was wrapped around it again (header and announcement
+  bar twice, +822px) — such pages now get `shell: "-"` and render without a shell. oom.com.sg sample: avg visual diff 28.43% → 3.41%, all page heights equal.
 - Fix (#76): Bricks headers/footers lost all styling on the new site (nav links default blue, hidden search/contact panels showing, logo over the
   hero). The shell dedup renumbered `id="brxe-xxxxxx"` to `brxe-0, brxe-1…` and stored the renumbered HTML, but Bricks' saved CSS targets those exact
   ids. Ids are now renumbered only to compute the shell hash; the stored shell keeps the real ids of its sample page. outerboxdesign.com sample: avg
