@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-shot pipeline: survey → export → scaffold → build → verify → local server → visual compare.
+# One-shot pipeline: survey → export → scaffold → build → runtime assets → verify → local server → visual compare.
 # Usage: run.sh <wordpress-url> [workspace] [--full] [export options, e.g. --max-pages N --concurrency 4]
 #   default : SAMPLE — only 3 pages (homepage, one content page, one listing page), then a preview deploy
 #   --full  : the whole site (every URL)
@@ -36,14 +36,16 @@ cat "$WS/migration/scaffold.json" >&2
 cd "$WS"
 [ -x node_modules/.bin/astro ] || npm_i
 npx astro build > migration/build.log 2>&1 || { tail -30 migration/build.log; exit 1; }
-node "$B/verify.mjs" --out . > /dev/null || echo "[wp2cf] verify reported problems (migration/verify.json)"
 
-# visual compare needs Playwright + Chromium; install into the skill folder on first use
+# runtime assets and visual compare need Playwright + Chromium; install into the skill folder on first use
 if ! (cd "$SKILL" && node -e "require('playwright')" 2>/dev/null) && ! node -e "require(require('child_process').execSync('npm root -g').toString().trim()+'/playwright')" 2>/dev/null; then
   if [ "${WP2CF_NO_COMPARE:-}" = 1 ]; then echo "[wp2cf] skipping visual compare"; else
     (cd "$SKILL" && npm_i --no-save playwright && npx playwright install chromium) || echo "[wp2cf] Playwright unavailable — visual compare skipped"
   fi
 fi
+# files only a running page asks for (webpack/Elementor chunks, ES module imports); skips itself without Playwright
+node "$B/runtime-assets.mjs" --out . || echo "[wp2cf] runtime asset pass failed"
+node "$B/verify.mjs" --out . > /dev/null || echo "[wp2cf] verify reported problems (migration/verify.json)"
 if [ "${WP2CF_NO_COMPARE:-}" != 1 ]; then
   PORT=$(wp2cf_free_port)
   npx wrangler dev --port $PORT --ip 127.0.0.1 > migration/wrangler-dev.log 2>&1 & DEV=$!

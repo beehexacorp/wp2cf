@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Fix (#19, #89, #94): files that only a running page asks for (Elementor chunks and dialog, theme webpack chunks, relative ES module imports such as Borlabs Cookie) were never downloaded and 404ed. New step `runtime-assets.mjs` (after the build, before verify) opens sample pages in Chromium and fetches same-site assets that answered 404 from the old site. Files requested only on click can still be missing.
 - Fix: a consent checkbox whose value contains a link was rejected ("invalid choice") because the export had rewritten the link.
 - Fix: a filter dropdown without a submit button is no longer converted as a contact form; Gravity inline `onclick`/`onkeypress` handlers that call dropped scripts are removed.
 - Fix: a converted form was sent twice when the theme's own submit script was copied too (Houzez on oliversuites.com: two requests per click, spinner never stopped). The client script now takes the submit at window capture and stops other handlers. Existing workspaces keep their old `worker/index.mjs`: copy the new one over.
