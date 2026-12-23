@@ -11,6 +11,12 @@
   The empty dimming backdrop of a cookie modal (fixed, near full-viewport, translucent, no text) is hidden too. `content-visibility:auto`
   sections (actuate.agency) are forced visible before the screenshot: off-screen sections were not painted in a fullPage capture from
   scrollY 0, so the old site's mobile screenshot was blank below ~2.6k px and the page counted ~10% different.
+- Fix (#78): NitroPack-optimised sites (oom.com.sg) migrated with truncated pages, a mobile menu that never collapsed and 28% visual diff. Three causes:
+  (1) NitroPack rewrites the HTML the crawler sees (CDN asset URLs, lazy-load attrs, scripts hidden behind `<template>` markers, desktop-only CSS) — the crawl
+  now refetches such pages with `?nonitro=1` (the original WordPress HTML), and `denitro()` in `lib/util.mjs` cleans up what still comes through;
+  (2) Elementor 4 lazy-loads handlers from unhashed `js/chunks/<name>.js` files that were never downloaded (404s) — `collectChunks` now follows `__elementorLoadChunk("name")`;
+  (3) a template with a single sample page has nothing to diff, its body is the whole `<body>`, and the default shell was wrapped around it again (header and announcement
+  bar twice, +822px) — such pages now get `shell: "-"` and render without a shell. oom.com.sg sample: avg visual diff 28.43% → 3.41%, all page heights equal.
 - Fix (#76): Bricks headers/footers lost all styling on the new site (nav links default blue, hidden search/contact panels showing, logo over the
   hero). The shell dedup renumbered `id="brxe-xxxxxx"` to `brxe-0, brxe-1…` and stored the renumbered HTML, but Bricks' saved CSS targets those exact
   ids. Ids are now renumbered only to compute the shell hash; the stored shell keeps the real ids of its sample page. outerboxdesign.com sample: avg

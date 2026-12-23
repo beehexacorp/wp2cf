@@ -333,3 +333,58 @@ export function splitSlots(paths, base) {
   }
   return [...groups.values()].map(lcaPath);
 }
+
+/** Undo NitroPack's page rewriting so the export sees the plain WordPress page: its CDN URLs point back at the origin,
+ *  lazy-loaded media get their real src/srcset, deferred styles (inside <noscript id="nitro-deferred-styles">) and delayed
+ *  scripts (<template data-nitro-marker-id> placeholders + NPRL.registerScript/registerInlineScript) are put back where they were
+ *  and run normally, and its own runtime (loader, web worker, lazy-loader) is removed. */
+export function denitro(html) {
+  if (!/nitro-?pack|nitrocdn|\bnprl\b/i.test(html)) return html;
+  const meta = (b) => { try { return JSON.parse(Buffer.from(b, 'base64').toString('utf8')); } catch { return {}; } };
+  const unCdn = (u) => u
+    // https://cdn-x.nitrocdn.com/<key>/assets/<images|static|desktop|mobile>/<optimized|source>/rev-<hash>/<origin-host>/<path>
+    .replace(/https?:\/\/[a-z0-9-]+\.nitrocdn\.com\/[A-Za-z0-9]+\/assets\/[a-z]+\/[a-z]+\/rev-[0-9a-f]+\/([^/"'\s)]+\.[^/"'\s)]+)\//gi, 'https://$1/')
+    .replace(/\/nitro-min-[0-9a-f]{32}\./gi, '/');                                   // minified copies exist only on the CDN
+  // 1. external scripts live in a list inside the loader; a <template data-nitro-marker-id> marks where each one was
+  const ext = new Map();
+  for (const m of html.matchAll(/NPRL\.registerScript\("([^"]*)",\s*"([^"]*)",\s*"([^"]*)"\)/g)) ext.set(m[2], { url: m[1], ...meta(m[3]) });
+  const inline = new Map();
+  let out = html.replace(/<script\b([^>]*\btype="nitropack\/inlinescript"[^>]*)>([\s\S]*?)<\/script>/gi, (m, a, body) => {
+    const id = a.match(/\bid="([^"]*)"/)?.[1];
+    if (id) inline.set(id, `<script id="${id}">${body}</script>`);
+    return '';
+  });
+  out = out.replace(/<template\b[^>]*\bdata-nitro-marker-id="([^"]*)"[^>]*>\s*<\/template>/gi, (m, id) => {
+    const e = ext.get(id);
+    if (e) {
+      const at = Object.entries(e.attributes || {}).filter(([k, v]) => /^[\w:-]+$/.test(k) && typeof v === 'string' && k !== 'id').map(([k, v]) => ` ${k}="${v.replace(/"/g, '&quot;')}"`).join('');
+      return `<script src="${unCdn(e.canonicalLink || e.url)}" id="${id}"${at}></script>`;
+    }
+    return inline.get(id) || '';
+  });
+  out = unCdn(out)
+    // the loader / lazy-loader / web worker (own <script> tags)
+    .replace(/<script\b[^>]*\b(?:id="nprl"|nitro-exclude|id="nitro-web-worker"|id="nitro-boot-resource-loader")[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi, (m, a, body) => !/\bsrc=|type="application\/(?:ld\+)?json"/.test(a) && /\bNPRL\b|NitroScrollHelper|nitroScrollPos|[?&]nonitro\b|nitro[-_]?(?:lazy|og-src|cover)/i.test(body) ? '' : m)
+    .replace(/<style\b[^>]*>\s*\.nitro-cover\{[^}]*\}\s*<\/style>/gi, '')
+    .replace(/<link\b[^>]*rel="preconnect"[^>]*nitrocdn[^>]*>/gi, '')
+    .replace(/\snitro-exclude(?:="[^"]*")?/gi, '')
+    // deferred styles are parked in a <noscript> and re-inserted by the loader: put them back in place
+    .replace(/<noscript\b[^>]*\bid="nitro-deferred-styles"[^>]*>([\s\S]*?)<\/noscript>/gi, '$1')
+    .replace(/<[a-z]+\b[^>]*\bid="nitro-deferred-styles-marker"[^>]*>(?:<\/[a-z]+>)?/gi, '')
+    .replace(/\s(?:onload|onerror)="NPRL\.[^"]*"/g, '');
+  // lazy media: nitro-lazy-src/srcset/poster → real attributes
+  out = out.replace(/<(img|source|video|iframe)\b[^>]*\bnitro-lazy[^>]*>/gi, (tag) => {
+    const get = (n) => { const m = tag.match(new RegExp(`\\snitro-lazy-${n}="([^"]*)"`, 'i')); return m && m[1]; };
+    let t = tag;
+    for (const n of ['src', 'srcset', 'poster']) {
+      const v = get(n);
+      if (v == null) continue;
+      t = t.replace(new RegExp(`\\s${n}="[^"]*"`, 'i'), '').replace(/<([a-z]+)/i, `<$1 ${n}="${v}"`);   // drop the placeholder first
+    }
+    return t;
+  });
+  return out.replace(/\snitro-(?:lazy-(?:srcset|src|poster|empty|bg|render)|og-src)(?![\w-])(?:="[^"]*")?/gi, '')
+    .replace(/\sdata-nitro-[a-z-]+(?:="[^"]*")?/gi, '')
+    .replace(/\sclass="([^"]*)"/g, (m, c) => (/\bnitro-lazy\b/.test(c) ? ` class="${c.replace(/\s*\bnitro-lazy\b/g, '').trim()}"` : m));
+}

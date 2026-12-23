@@ -34,7 +34,7 @@ export const posts = items.filter((i) => i.kind === 'post' && i.date).sort((a, b
 /** Most used shell — for pages that have none (404, new pages). */
 export const defaultShell = (() => {
   const n: Record<string, number> = {};
-  for (const i of items) if (i.shell) n[i.shell] = (n[i.shell] || 0) + 1;
+  for (const i of items) if (i.shell && shells[i.shell]) n[i.shell] = (n[i.shell] || 0) + 1;
   const id = Object.entries(n).sort((a, b) => b[1] - a[1])[0]?.[0];
   return id ? shells[id] : { before: '', after: '', sample: '' };
 })();

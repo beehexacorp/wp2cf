@@ -3,7 +3,7 @@
 import { site, shells, defaultShell, markCurrent, frag, type Item } from './site';
 interface Props { it: Pick<Item, 'permalink' | 'body'> & Partial<Item> }
 const { it } = Astro.props;
-const shell = (it.shell && shells[it.shell]) || defaultShell;
+const shell = it.shell === '-' ? { before: '', after: '', sample: '' } : (it.shell && shells[it.shell]) || defaultShell;
 const preview = import.meta.env.PUBLIC_PREVIEW === '1';
 const escTitle = (it.title ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const fill = (h: string) => markCurrent(h, it.permalink).split('<!--WP2CF-TITLE-->').join(escTitle).split('/__wp2cf-self__').join(it.permalink);
