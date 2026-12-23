@@ -44,6 +44,12 @@ const t19 = (n) => `<!doctype html><html lang="en"><head><title>T19 ${n} – Moc
 <div id="content" class="site-content"><div id="primary" class="content-area"><main id="main" class="site-main"><article class="post"><div class="entry-content"><p>Unique body text number ${n}.</p></div></article></main></div></div>
 <footer id="colophon" class="site-footer"><p>© Mock footer, same on every page.</p></footer></div></body></html>`;
 
+// HubSpot embed without `target` (silkcommerce.com, #87): the form is inserted right after the calling <script>.
+const embed = `<div class="col"><script charset="utf-8" type="text/javascript" src="//js-eu1.hsforms.net/forms/embed/v2.js"></script>
+<script>hbspt.forms.create({ region: "eu1", portalId: "1", formId: "inline" });</script></div>
+<div id="slot"></div><script>hbspt.forms.create({ portalId: "1", formId: "targeted", target: "#slot" });</script>
+<script>window.mockPlain = 1;</script>`;
+
 function route(u, opts = {}) {
   const q = u.searchParams;
   switch (u.pathname) {
@@ -62,7 +68,7 @@ function route(u, opts = {}) {
     case '/':
       if (q.get('p') === '12') return [301, `${u.origin}/hello-world/`];
       return [200, 'text/html', page('Home', `<h1>Home</h1>${opts.endless ? '<a href="/agency/">Agencies</a>' : ''}${opts.t19 ? [1, 2, 3].map((n) => `<a href="/t19-post-${n}/">T${n}</a>`).join(' ') : ''}<p><a href="/about/?utm_source=news">About</a> <a href="/about/?page=2">About 2</a> <a href="/?p=12">Hello</a> <a href="/?s=x">search</a></p>`, 'home page')];
-    case '/about/': return [200, 'text/html', page('About', '<h1>About</h1><p>About us.</p>')];
+    case '/about/': return [200, 'text/html', page('About', `<h1>About</h1><p>About us.</p>${opts.embed ? embed : ''}`)];
     case '/orphan/': return [200, 'text/html', page('Orphan', '<h1>Orphan</h1><p>Only in the sitemap.</p>')];
     case '/hello-world/': return [200, 'text/html', page('Hello world', '<h1>Hello world</h1>', 'single single-post')];
     case '/agency/': return [200, 'text/html', agency(1)];
