@@ -34,7 +34,9 @@ author, the original SEO `<head>` tags, ids of its theme shell and CSS/JS fragme
   `content/_data/fragments.json`. Comment, form, captcha, emoji and stats scripts are dropped (`DROP_SCRIPT` in
   `export.mjs`).
 - **Assets** (uploads, theme/plugin CSS/JS/fonts, files referenced by CSS `url()`) are downloaded into `public/`
-  at the **same paths**, so `/wp-content/uploads/...` keeps working. Files > 25 MB (Workers limit) are skipped
+  at the **same paths**, so `/wp-content/uploads/...` keeps working. Files that JavaScript only asks for while the page
+  runs (chunks, lazy modules) are found by loading the homepage and one page per template in Chromium
+  (`export.json` → `runtimeAssets`; `--no-browser` skips it). Files behind a click (lightbox, popups) can be missed. Files > 25 MB (Workers limit) are skipped
   and listed.
 - Astro (`src/lib/Page.astro`, `src/pages/[...path].astro`) renders shell + fragments + body, plus `sitemap.xml`,
   `feed.xml` and a 404 page. `public/_redirects` = redirects seen while crawling + `/feed/`, `/wp-sitemap.xml`,

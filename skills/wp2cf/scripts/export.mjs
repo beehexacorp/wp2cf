@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Step 2 — export. Usage: export.mjs --out <workspace> [--sample] [--max-pages 5000] [--max-paginate N] [--concurrency 6] [--no-crawl]
+// Step 2 — export. Usage: export.mjs --out <workspace> [--sample] [--max-pages 5000] [--max-paginate N] [--concurrency 6] [--no-crawl] [--no-browser]
 // --sample: only 3 pages (homepage, one content page, one listing page) — a quick demo of the migrated site.
 // REST metadata (posts/pages/CPTs, terms, authors, media) + crawl of every public URL. Each URL becomes
 // content/<path>.html = frontmatter (metadata, SEO head, shell + fragment ids) + the page's main content HTML.
@@ -8,8 +8,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as cheerio from 'cheerio';
-import { args, basePathOf, get, getJSON, log, readJSON, writeJSON, writeFile, workspace, sitePath, queryPath, relativize, denitro, frontmatter, hash, pool, kindOf, shouldDropScript, wordPressOnly, spamProtection, spamWhy, restRecordPath, isPrivateType, sampleLinksToOrigin, isSampleRun, HEAD_KEEP_META, SLOT_MARK, lcaPath, splitSlots } from '../lib/util.mjs';
+import { args, basePathOf, get, getJSON, log, readJSON, writeJSON, writeFile, workspace, sitePath, queryPath, relativize, denitro, frontmatter, hash, pool, kindOf, shouldDropScript, rendersInPlace, wordPressOnly, spamProtection, spamWhy, restRecordPath, isPrivateType, sampleLinksToOrigin, isSampleRun, HEAD_KEEP_META, SLOT_MARK, lcaPath, splitSlots } from '../lib/util.mjs';
 import { Assets, MAX_FILE } from '../lib/assets.mjs';
+import { captureRuntimeAssets } from '../lib/runtime.mjs';
 import { analyzeForm, applyConversion, FormRegistry, FORM_SCRIPT } from '../lib/forms.mjs';
 
 const a = args();
@@ -291,10 +292,12 @@ function prepare(p) {
   };
   const keep = (el) => ($(el).is('script') && dropScript(el) ? null : frag($.html(el)));
   const head = $('head').children(HEAD_KEEP).toArray().map(keep).filter(Boolean);
-  // scripts/styles in <body> become foot fragments (order kept); removed from the DOM so shells stay clean
+  // scripts/styles in <body> become foot fragments (order kept); removed from the DOM so shells stay clean.
+  // Exception: scripts that render at their own position stay where they are.
   const foot = [];
   $('body script, body style, body link[rel=stylesheet]').each((_, el) => {
     if ($(el).is('script[type="application/ld+json"]')) return;
+    if ($(el).is('script') && !dropScript(el) && rendersInPlace({ src: $(el).attr('src'), code: $(el).html() || '' })) return;
     const id = keep(el); if (id) foot.push(id);
     $(el).remove();
   });
@@ -583,6 +586,16 @@ writeJSON(path.join(ws.root, 'migration/failures.json'), crawl.failures);
 // ---------- 5. Assets ----------
 log(`downloading assets (${assets.queue.size} queued)…`);
 await assets.flush();
+// files only a running page asks for (chunks, lazy modules): open the homepage and one page per template in a real browser
+let runtimeAssets = { skipped: '--no-browser' };
+if (!a['no-browser']) {
+  const sample = [pages.has(basePath) ? basePath : null, ...[...groups.values()].map((ps) => ps.find((p) => pages.has(p)))];
+  const urls = [...new Set(sample.filter(Boolean))].slice(0, 20).map((p) => new URL(encodeURI(queryOld[p] || p), origin).href);
+  log(`loading ${urls.length} page(s) in a browser to find files requested at run time…`);
+  runtimeAssets = await captureRuntimeAssets({ assets, urls });
+  if (runtimeAssets.skipped) log('warning: run-time files not collected (chunks may 404 on the new site):', runtimeAssets.skipped);
+  await assets.flush();
+}
 writeJSON(path.join(ws.root, 'migration/assets.json'), { summary: assets.summary(), problems: assets.problems() });
 
 // ---------- 5b. Root files (robots.txt, favicon, ads.txt, …) ----------
@@ -620,6 +633,7 @@ const result = {
   rootFiles,
   // for the owner to decide: scripts that need WordPress stay in the export; spam protection cannot come along
   warnings: [...wpOnly.values()].map((w) => ({ script: w.name, why: w.why, pages: w.pages.size })),
+  runtimeAssets,
 };
 for (const w of result.warnings) log(`warning: ${w.script} on ${w.pages} page(s): ${w.why}`);
 writeJSON(path.join(ws.root, 'migration/export.json'), result);
