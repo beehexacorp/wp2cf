@@ -235,6 +235,13 @@ export function shouldDropScript({ src, id = '', code = '' }) {
   return DROP_SCRIPT.test(`${id} ${code.slice(0, 300)}`);
 }
 
+// Embeds that write next to their own <script> tag break when it is moved to the end of <body> (#87): HubSpot without
+// `target` (plus its loader, which must run first) and document.write.
+export function rendersInPlace({ src, code = '' }) {
+  if (src) return /(^|\.|\/\/)hsforms\.net\/forms\//i.test(src);
+  return /document\.write(ln)?\s*\(/.test(code) || (/hbspt\.forms\.create\s*\(/.test(code) && !/\btarget\s*:/.test(code));
+}
+
 // REST records keyed by site path. A record whose link has a query string (`/?post_type=wpcf7_contact_form&p=7`)
 // would collapse to '/' and overwrite the home page, so it has no path.
 export function restRecordPath(link, base, hosts) {

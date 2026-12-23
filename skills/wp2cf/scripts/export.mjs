@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as cheerio from 'cheerio';
-import { args, basePathOf, get, getJSON, log, readJSON, writeJSON, writeFile, workspace, sitePath, queryPath, relativize, denitro, frontmatter, hash, pool, kindOf, shouldDropScript, restRecordPath, isPrivateType, sampleLinksToOrigin, isSampleRun, HEAD_KEEP_META, SLOT_MARK, lcaPath, splitSlots } from '../lib/util.mjs';
+import { args, basePathOf, get, getJSON, log, readJSON, writeJSON, writeFile, workspace, sitePath, queryPath, relativize, denitro, frontmatter, hash, pool, kindOf, shouldDropScript, rendersInPlace, restRecordPath, isPrivateType, sampleLinksToOrigin, isSampleRun, HEAD_KEEP_META, SLOT_MARK, lcaPath, splitSlots } from '../lib/util.mjs';
 import { Assets, MAX_FILE } from '../lib/assets.mjs';
 import { analyzeForm, applyConversion, FormRegistry, FORM_SCRIPT } from '../lib/forms.mjs';
 
@@ -280,10 +280,12 @@ function prepare(p) {
   const dropScript = (el) => { const $e = $(el); return shouldDropScript({ src: $e.attr('src'), id: $e.attr('id') || '', code: $e.html() || '' }); };
   const keep = (el) => ($(el).is('script') && dropScript(el) ? null : frag($.html(el)));
   const head = $('head').children(HEAD_KEEP).toArray().map(keep).filter(Boolean);
-  // scripts/styles in <body> become foot fragments (order kept); removed from the DOM so shells stay clean
+  // scripts/styles in <body> become foot fragments (order kept); removed from the DOM so shells stay clean.
+  // Exception: scripts that render at their own position stay where they are.
   const foot = [];
   $('body script, body style, body link[rel=stylesheet]').each((_, el) => {
     if ($(el).is('script[type="application/ld+json"]')) return;
+    if ($(el).is('script') && !dropScript(el) && rendersInPlace({ src: $(el).attr('src'), code: $(el).html() || '' })) return;
     const id = keep(el); if (id) foot.push(id);
     $(el).remove();
   });
