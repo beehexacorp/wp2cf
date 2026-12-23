@@ -85,11 +85,38 @@ async function shot(ctx, url) {
     // did not wake it (or woke it late), wait for it — screenshotting before the sheets apply shows unstyled forms/cards on one side only
     if (CSS_WAIT_MS > 0) await page.waitForFunction(() => [...document.querySelectorAll('link[data-pmdelayedstyle]')].every((l) => l.getAttribute('href')), { timeout: CSS_WAIT_MS }).catch(() => {});
     await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
-    // trigger lazy-loaded images, then return to top; freeze animations
-    await page.evaluate(async (cap) => { for (let y = 0; y < Math.min(document.body.scrollHeight, cap); y += 600) { window.scrollTo(0, y); await new Promise((r) => setTimeout(r, 120)); } window.scrollTo(0, 0); }, MAX_CAPTURE);
+    // trigger lazy-loaded images and reveal-on-scroll sections, then return to top; freeze animations.
+    // Reveal-on-scroll (Alpine x-reveal, AOS, IntersectionObserver) needs each element to stay in the viewport for a moment: on
+    // actuate.agency a 600 px / 150 ms scroll revealed 4 of 24 sections, 250 px / 300 ms revealed all 24. With the fast scroll which
+    // sections were visible depended on timing, so the same page differed from run to run. Step = a third of the viewport.
+    // The page also grows while it is scrolled (5.2k -> 7.6k px): keep going until the height has been stable for a few checks at the
+    // bottom. scroll-behavior:auto: a smooth-scrolling theme would still be animating back to the top when the screenshot is taken,
+    // which puts fixed/sticky headers in the middle of the capture.
+    await page.addStyleTag({ content: 'html,body{scroll-behavior:auto!important}' });
+    await page.evaluate(async ([cap, step, pause]) => {
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      let y = 0, last = -1, stable = 0;
+      while (y < cap) {
+        window.scrollTo(0, y); await wait(pause);
+        const h = document.documentElement.scrollHeight;
+        if (y + step < h) { y += step; continue; }
+        stable = h === last ? stable + 1 : 0; last = h;
+        if (stable >= 3) break;
+        await wait(200);
+      }
+      window.scrollTo(0, 0); await wait(100);
+    }, [MAX_CAPTURE, Math.round(page.viewportSize().height / 3), 250]);
     // wait until every image actually finished loading (lazy-load needs it), bounded
     await page.waitForFunction(() => [...document.images].every((i) => i.complete), { timeout: 8000 }).catch(() => {});
     const images = await page.evaluate(unloadedImages);
+    // Cookie / consent banners and their dimming backdrops appear on one side only (the new site has no consent script, or the banner is
+    // timing dependent): a dimmed hero or a modal counts as a huge diff. Hide any fixed element whose text is about cookies/consent.
+    await page.evaluate(() => {
+      const re = /\bcookies?\b|\bconsent\b|we value your privacy|privacy (settings|preferences)/i;
+      for (const e of document.querySelectorAll('body *')) {
+        if (getComputedStyle(e).position === 'fixed' && re.test(e.innerText || e.getAttribute('aria-label') || '')) e.style.setProperty('display', 'none', 'important');
+      }
+    });
     await page.addStyleTag({ content: '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}' });
     await page.waitForTimeout(600);
     const h = await page.evaluate(() => document.documentElement.scrollHeight);

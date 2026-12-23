@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- Fix (#80): compare measured different page heights for the same page depending on timing (actuate.agency home: 7792 vs 5045 px on desktop, 6189 vs 14429 on mobile,
+  although both sides end at the same height once settled). Reveal-on-scroll sections make the page grow while it is scrolled; the scroll loop stopped at the height it saw
+  first. It now keeps scrolling until the height has been stable for 3 checks at the bottom. Also `scroll-behavior:auto` before scrolling back to the top, so a smooth-scrolling theme
+  is not still animating when the screenshot is taken (fixed/sticky headers ended up mid-page). Actuate sample: all 6 page heights now equal.
+  Scroll step is now a third of the viewport with 250 ms per step (was 600 px / 150 ms): on actuate.agency the fast scroll revealed 4 of 24 reveal-on-scroll sections, the slow one all 24, so
+  which cards showed depended on timing. Fixed elements whose text is about cookies/consent (banners, modals) are hidden on both sides before the screenshot: their dimming backdrop turned a
+  whole hero red in the diff (outerboxdesign.com).
 - Fix (#78): NitroPack-optimised sites (oom.com.sg) migrated with truncated pages, a mobile menu that never collapsed and 28% visual diff. Three causes:
   (1) NitroPack rewrites the HTML the crawler sees (CDN asset URLs, lazy-load attrs, scripts hidden behind `<template>` markers, desktop-only CSS) — the crawl
   now refetches such pages with `?nonitro=1` (the original WordPress HTML), and `denitro()` in `lib/util.mjs` cleans up what still comes through;
