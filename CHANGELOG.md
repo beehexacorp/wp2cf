@@ -8,6 +8,12 @@
   Scroll step is now a third of the viewport with 250 ms per step (was 600 px / 150 ms): on actuate.agency the fast scroll revealed 4 of 24 reveal-on-scroll sections, the slow one all 24, so
   which cards showed depended on timing. Fixed elements whose text is about cookies/consent (banners, modals) are hidden on both sides before the screenshot: their dimming backdrop turned a
   whole hero red in the diff (outerboxdesign.com).
+- Fix (#78): NitroPack-optimised sites (oom.com.sg) migrated with truncated pages, a mobile menu that never collapsed and 28% visual diff. Three causes:
+  (1) NitroPack rewrites the HTML the crawler sees (CDN asset URLs, lazy-load attrs, scripts hidden behind `<template>` markers, desktop-only CSS) — the crawl
+  now refetches such pages with `?nonitro=1` (the original WordPress HTML), and `denitro()` in `lib/util.mjs` cleans up what still comes through;
+  (2) Elementor 4 lazy-loads handlers from unhashed `js/chunks/<name>.js` files that were never downloaded (404s) — `collectChunks` now follows `__elementorLoadChunk("name")`;
+  (3) a template with a single sample page has nothing to diff, its body is the whole `<body>`, and the default shell was wrapped around it again (header and announcement
+  bar twice, +822px) — such pages now get `shell: "-"` and render without a shell. oom.com.sg sample: avg visual diff 28.43% → 3.41%, all page heights equal.
 - Fix (#76): Bricks headers/footers lost all styling on the new site (nav links default blue, hidden search/contact panels showing, logo over the
   hero). The shell dedup renumbered `id="brxe-xxxxxx"` to `brxe-0, brxe-1…` and stored the renumbered HTML, but Bricks' saved CSS targets those exact
   ids. Ids are now renumbered only to compute the shell hash; the stored shell keeps the real ids of its sample page. outerboxdesign.com sample: avg
