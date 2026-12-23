@@ -29,6 +29,11 @@ npm_i() { for i in 1 2 3; do npm install --no-audit --no-fund --loglevel=error "
 # skill dependencies (cheerio) — installed once next to the scripts
 [ -d "$SKILL/node_modules/cheerio" ] || (cd "$SKILL" && npm_i)
 
+# export (files requested at run time) and visual compare need Playwright + Chromium; install into the skill folder on first use
+if ! (cd "$SKILL" && node -e "require('playwright')" 2>/dev/null) && ! node -e "require(require('child_process').execSync('npm root -g').toString().trim()+'/playwright')" 2>/dev/null; then
+  (cd "$SKILL" && npm_i --no-save playwright && npx playwright install chromium) || echo "[wp2cf] Playwright unavailable — run-time files not collected, visual compare skipped"
+fi
+
 node "$B/survey.mjs" "$URL" --out "$WS" > /dev/null
 node "$B/export.mjs" --out "$WS" $MODE ${EXPORT_ARGS[@]+"${EXPORT_ARGS[@]}"}
 node "$B/scaffold.mjs" --out "$WS" > "$WS/migration/scaffold.json"
@@ -38,12 +43,6 @@ cd "$WS"
 npx astro build > migration/build.log 2>&1 || { tail -30 migration/build.log; exit 1; }
 node "$B/verify.mjs" --out . > /dev/null || echo "[wp2cf] verify reported problems (migration/verify.json)"
 
-# visual compare needs Playwright + Chromium; install into the skill folder on first use
-if ! (cd "$SKILL" && node -e "require('playwright')" 2>/dev/null) && ! node -e "require(require('child_process').execSync('npm root -g').toString().trim()+'/playwright')" 2>/dev/null; then
-  if [ "${WP2CF_NO_COMPARE:-}" = 1 ]; then echo "[wp2cf] skipping visual compare"; else
-    (cd "$SKILL" && npm_i --no-save playwright && npx playwright install chromium) || echo "[wp2cf] Playwright unavailable — visual compare skipped"
-  fi
-fi
 if [ "${WP2CF_NO_COMPARE:-}" != 1 ]; then
   PORT=$(wp2cf_free_port)
   npx wrangler dev --port $PORT --ip 127.0.0.1 > migration/wrangler-dev.log 2>&1 & DEV=$!

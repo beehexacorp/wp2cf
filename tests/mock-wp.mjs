@@ -117,7 +117,7 @@ export async function exportMock(ws, extra = [], opts = {}) {
     (e, out, err) => (e ? reject(Object.assign(e, { stderr: err })) : resolve(out))));
   try {
     await run('survey.mjs', [wp.origin, '--out', ws]);
-    return JSON.parse(await run('export.mjs', ['--out', ws, '--concurrency', '2', ...extra]));
+    return JSON.parse(await run('export.mjs', ['--out', ws, '--concurrency', '2', '--no-browser', ...extra]));
   } finally { wp.close(); }
 }
 
