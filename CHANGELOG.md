@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Fix (#79): images that theme JS builds by string concatenation (`AV2.img + "/warehouse.jpg"`, folder set from PHP) were never downloaded and 404ed on the
+  new site (actuate.agency: 2 images). `"/name.ext"` literals in theme/plugin scripts are now tried in the image folders that already hold downloaded images of the same
+  theme/plugin (plus `assets/img`, `assets/images`, `img`, `images`). Unresolved guesses are dropped silently, not listed in `assets.json` problems.
 - Fix (#80): compare measured different page heights for the same page depending on timing (actuate.agency home: 7792 vs 5045 px on desktop, 6189 vs 14429 on mobile,
   although both sides end at the same height once settled). Reveal-on-scroll sections make the page grow while it is scrolled; the scroll loop stopped at the height it saw
   first. It now keeps scrolling until the height has been stable for 3 checks at the bottom. Also `scroll-behavior:auto` before scrolling back to the top, so a smooth-scrolling theme
