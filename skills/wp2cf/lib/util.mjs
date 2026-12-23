@@ -251,6 +251,11 @@ const SPAM_PROTECTION = [
 export const spamProtection = (formHtml, scripts = []) =>
   SPAM_PROTECTION.filter(([, inForm, inSrc]) => inForm.test(formHtml) || scripts.some((s) => inSrc.test(s))).map(([name]) => name);
 
+// The old filter never comes along; what to do about it depends on whether the form now posts to the Worker (lib/forms.mjs status).
+export const spamWhy = (status) => (status === 'converted' || status === 'partial'
+  ? 'not carried over to the Worker form: turn Turnstile on or spam gets through'
+  : 'lost on a static host: the form needs a server endpoint that checks for spam (e.g. a Worker with Turnstile)');
+
 // Font Awesome Kits can be locked to the live domain: they answer 403 on localhost and preview hosts.
 export function isFontAwesomeKitHost(url) {
   try { return /^(kit|ka-[a-z])\.fontawesome\.com$/.test(new URL(url).hostname); } catch { return false; }

@@ -129,7 +129,9 @@ Content stays editable: change a file in `content/pages/` and rebuild.
 
 wp2cf flags these. It never drops them silently:
 
-- **Forms** (contact forms etc.) need a replacement, such as a small Worker endpoint or a form service.
+- **Forms**: Gravity Forms, Contact Form 7, WPForms, Elementor Forms and plain HTML forms are converted to a Worker endpoint that emails the
+  submission (Cloudflare Email Service by default) or posts it to a webhook; recipient and sender from the environment (`WP2CF_FORMS_TO`, `WP2CF_FORMS_FROM`, e.g. in `~/.config/wp2cf/env`), other options in `forms.local.json` (which wins over the env). Forms it cannot convert (conditional logic,
+  multi-step, file upload, payments, other plugins) are listed in `migration/forms.json` and make `verify` fail until fixed or acknowledged with a reason.
 - **Site search** (`?s=`) becomes client-side search (e.g. Pagefind) or is removed.
 - **Comments**: existing ones are kept as HTML; new comments are turned off.
 - **WooCommerce checkout, memberships, logins** cannot be migrated to a static site.

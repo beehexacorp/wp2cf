@@ -8,6 +8,18 @@
 - Scripts that need a WordPress back end (#90 Akismet `ak_js`, #91 ClickCease `front-end.js` and LiteSpeed `guest.vary.php`, #39 RUM beacon) are kept and
   listed in `migration/export.json` → `warnings` for the owner to decide.
 - `warnings` also names the spam protection a form loses (reCAPTCHA, hCaptcha, Turnstile, Akismet).
+- Fix: a consent checkbox whose value contains a link was rejected ("invalid choice") because the export had rewritten the link.
+- Fix: a filter dropdown without a submit button is no longer converted as a contact form; Gravity inline `onclick`/`onkeypress` handlers that call dropped scripts are removed.
+- Fix: a converted form was sent twice when the theme's own submit script was copied too (Houzez on oliversuites.com: two requests per click, spinner never stopped). The client script now takes the submit at window capture and stops other handlers. Existing workspaces keep their old `worker/index.mjs`: copy the new one over.
+- Forms: `telegram` sink (`{ "type": "telegram", "chatId" }`, secret `TELEGRAM_BOT_TOKEN`), no sender domain needed.
+- Fix: duplicate `_redirects` sources (site sitemap list repeating a fixed rule) made the preview deploy fail.
+- Forms: `admin-ajax.php` is a contact-form endpoint, no longer "WordPress login/admin form" (Houzez footer form on oliversuites.com was ignored); forms with no editable input (tel:/wa.me widgets) are `ignored` instead of `unsupported`; Elementor submit wrapper is not an unsupported field; recipient/sender come from `WP2CF_FORMS_TO`/`WP2CF_FORMS_FROM` first.
+- Feature: native WordPress forms (Gravity Forms, Contact Form 7, WPForms, Elementor Forms, plain HTML forms) are converted to a Cloudflare Worker endpoint.
+  `lib/forms.mjs` adapters read the form's public HTML (before hidden inputs are stripped) and write `migration/forms.json`; each form ends as `converted`, `partial`
+  (captcha/Turnstile widget replaced), `unsupported` (conditional logic, multi-step, file upload, payments, plugin without adapter, JS-rendered: left as exported) or `ignored`
+  (login, WooCommerce, GET, posts to another host). `scaffold.mjs` adds `worker/` (+ `forms.config.json`, `send_email` binding, `run_worker_first`) only when forms were converted.
+  Default delivery is Cloudflare Email Service; recipients and options live in `forms.local.json` (kept across re-runs). `verify.mjs` fails on a converted form without a recipient and
+  on an unsupported form that is not acknowledged (with a reason) — never silent. Preview runs in dry-run (no mail) unless `previewSend: true`. Design: `docs/superpowers/specs/2026-12-22-contact-forms-design.md`.
 - Fix (#79): images that theme JS builds by string concatenation (`AV2.img + "/warehouse.jpg"`, folder set from PHP) were never downloaded and 404ed on the
   new site (actuate.agency: 2 images). `"/name.ext"` literals in theme/plugin scripts are now tried in the image folders that already hold downloaded images of the same
   theme/plugin (plus `assets/img`, `assets/images`, `img`, `images`). Unresolved guesses are dropped silently, not listed in `assets.json` problems.
