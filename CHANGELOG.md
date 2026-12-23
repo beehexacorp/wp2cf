@@ -8,6 +8,9 @@
   Scroll step is now a third of the viewport with 250 ms per step (was 600 px / 150 ms): on actuate.agency the fast scroll revealed 4 of 24 reveal-on-scroll sections, the slow one all 24, so
   which cards showed depended on timing. Fixed elements whose text is about cookies/consent (banners, modals) are hidden on both sides before the screenshot: their dimming backdrop turned a
   whole hero red in the diff (outerboxdesign.com).
+  The empty dimming backdrop of a cookie modal (fixed, near full-viewport, translucent, no text) is hidden too. `content-visibility:auto`
+  sections (actuate.agency) are forced visible before the screenshot: off-screen sections were not painted in a fullPage capture from
+  scrollY 0, so the old site's mobile screenshot was blank below ~2.6k px and the page counted ~10% different.
 - Fix (#78): NitroPack-optimised sites (oom.com.sg) migrated with truncated pages, a mobile menu that never collapsed and 28% visual diff. Three causes:
   (1) NitroPack rewrites the HTML the crawler sees (CDN asset URLs, lazy-load attrs, scripts hidden behind `<template>` markers, desktop-only CSS) — the crawl
   now refetches such pages with `?nonitro=1` (the original WordPress HTML), and `denitro()` in `lib/util.mjs` cleans up what still comes through;
