@@ -251,6 +251,11 @@ const SPAM_PROTECTION = [
 export const spamProtection = (formHtml, scripts = []) =>
   SPAM_PROTECTION.filter(([, inForm, inSrc]) => inForm.test(formHtml) || scripts.some((s) => inSrc.test(s))).map(([name]) => name);
 
+// The old filter never comes along; what to do about it depends on whether the form now posts to the Worker (lib/forms.mjs status).
+export const spamWhy = (status) => (status === 'converted' || status === 'partial'
+  ? 'not carried over to the Worker form: turn Turnstile on or spam gets through'
+  : 'lost on a static host: the form needs a server endpoint that checks for spam (e.g. a Worker with Turnstile)');
+
 // Cloudflare email protection: the old zone serves addresses encoded and a script of that zone decodes them in the browser. A
 // static copy has no decoder, so do its job here. Format: hex bytes, the first one is the XOR key for the rest.
 const cfDecode = (hex = '') => {

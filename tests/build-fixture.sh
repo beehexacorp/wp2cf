@@ -2,6 +2,7 @@
 # Scaffold + build + verify the fixture workspace (no network to any WordPress site).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+export WP2CF_FORMS_TO="ci@example.com" # the fixtures have a contact form: verify fails without a recipient
 WS="$(mktemp -d)"; cp -r "$ROOT/tests/fixture/." "$WS/"
 node "$ROOT/skills/wp2cf/scripts/scaffold.mjs" --out "$WS"
 cd "$WS" && npm install --no-audit --no-fund --loglevel=error && npx astro build
