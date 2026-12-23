@@ -38,7 +38,7 @@ export class Assets {
   }
 
   isAsset(p) {
-    return !!p && ASSET_EXT.test(p) && !p.startsWith('/wp-admin') && !p.startsWith('/wp-json')
+    return !!p && ASSET_EXT.test(p) && !p.startsWith('/__wp2cf/') && !p.startsWith('/wp-admin') && !p.startsWith('/wp-json')
       && (p.startsWith(this.basePath) || /^\/(wp-content|wp-includes)\//.test(p)); // subdirectory installs: stay inside the site
   }
 

@@ -21,7 +21,7 @@ const d = Array.isArray(c) ? c.filter((x) => x.diffPct != null) : [];
 console.log(JSON.stringify({
   workspace: root, mode: e.sample ? 'sample (3 pages)' : 'full', preview: process.env.PREVIEW || null,
   origin: s.origin, isWordPress: s.isWordPress, risks: s.risks, export: e, coverage: v.coverage,
-  missingOld: (v.missingOld || []).length, brokenInternal: v.brokenInternal, assetsLeftOnOrigin: (v.assetsLeftOnOrigin || []).length, pagesWithForms: v.pagesWithForms,
+  missingOld: (v.missingOld || []).length, brokenInternal: v.brokenInternal, assetsLeftOnOrigin: (v.assetsLeftOnOrigin || []).length, pagesWithForms: v.pagesWithForms, forms: v.forms,
   visual: d.length ? {
     avgDiffPct: +(d.reduce((t, x) => t + x.diffPct, 0) / d.length).toFixed(2),
     heightMismatches: d.filter((x) => x.heightMismatch).length,
