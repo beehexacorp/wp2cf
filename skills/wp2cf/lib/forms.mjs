@@ -108,8 +108,10 @@ export function extractFields($, $f, { keepHidden = () => false, skip = '' } = {
 
 function isHoneypot($, $e) {
   if ($e.attr('aria-hidden') === 'true' && $e.attr('tabindex') === '-1') return true;
-  const cls = `${$e.attr('class') || ''} ${$e.attr('name') || ''} ${$e.closest('[class],[id]').toArray().slice(0, 4).map((x) => `${$(x).attr('class') || ''} ${$(x).attr('id') || ''}`).join(' ')}`;
-  if (/honeypot|validation_container|wpforms-field-hp|field-hp\b|\bhp_|hp-field|hidden-field-trap/i.test(cls)) return true;
+  // the trap class usually sits on a wrapper a level or two up (Gravity: li/div > .ginput_container > input), never on the <form> itself
+  const around = $e.add($e.parentsUntil('form').slice(0, 3)).toArray();
+  const cls = `${$e.attr('name') || ''} ${around.map((x) => `${$(x).attr('class') || ''} ${$(x).attr('id') || ''}`).join(' ')}`;
+  if (/honeypot|validation_container|akismet-fields-container|ak_hp_|wpforms-field-hp|field-hp\b|\bhp_|hp-field|hidden-field-trap/i.test(cls)) return true;
   const hid = $e.closest('[style]').toArray().some((x) => /display\s*:\s*none|left\s*:\s*-\d{3,}/i.test($(x).attr('style') || ''));
   return hid && /\b(website|url|phone2|fax|company2|hp|email2|name2|trap|confirm)\b/i.test($e.attr('name') || '');
 }
@@ -205,7 +207,7 @@ export function analyzeForm($, $f, ctx) {
   return {
     status: partial.length ? 'partial' : 'converted', plugin: plugin || 'generic', id: `${baseId}${ad.id ? `-${sig}` : ''}`,
     title: ad.title, reasons: partial, notes: plugin === 'gravity' || plugin === 'wpforms' ? ['confirmation message and notification settings are stored in the database, not in the HTML: set them in forms.local.json'] : [],
-    fields, honeypot: honeypots[0] || null, clean: ad.clean,
+    fields, honeypot: honeypots[0] || null, honeypots, clean: ad.clean,
   };
 }
 
@@ -222,7 +224,7 @@ export function applyConversion($, $f, res) {
 export class FormRegistry {
   constructor() { this.forms = {}; this.problems = []; }
   add(res, page) {
-    const entry = (id) => this.forms[id] ??= { id, plugin: res.plugin, status: res.status, title: res.title, reasons: res.reasons, notes: res.notes, fields: res.fields, honeypot: res.honeypot, pages: [] };
+    const entry = (id) => this.forms[id] ??= { id, plugin: res.plugin, status: res.status, title: res.title, reasons: res.reasons, notes: res.notes, fields: res.fields, honeypot: res.honeypot, honeypots: res.honeypots, pages: [] };
     if (res.status === 'converted' || res.status === 'partial') { const e = entry(res.id); if (!e.pages.includes(page)) e.pages.push(page); return e; }
     {
       const id = `${res.status}-${hash(`${res.plugin}|${res.reasons.join('|')}`)}`;
@@ -255,7 +257,7 @@ export function resolveFormsConfig({ forms, local = {}, env = {}, siteHost, extr
     const own = local.forms?.[f.id] || {};
     const sinks = sinksFor(own) || defaultSinks;
     if (!sinks.length) problems.noSink.push(f.id);
-    out.forms[f.id] = { id: f.id, title: f.title, subject: own.subject || local.subject, confirmation: own.confirmation, honeypot: f.honeypot, sinks: sinksFor(own) || undefined, fields: f.fields };
+    out.forms[f.id] = { id: f.id, title: f.title, subject: own.subject || local.subject, confirmation: own.confirmation, honeypot: f.honeypot, honeypots: f.honeypots, sinks: sinksFor(own) || undefined, fields: f.fields };
     if (f.status === 'partial') problems.partial.push({ id: f.id, reasons: f.reasons });
   }
   for (const f of forms?.forms || []) {

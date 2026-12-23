@@ -118,7 +118,7 @@ async function handle(req, env, url, id) {
   if ([...data.keys()].length > MAX_FIELDS) return fail(400, 'Too many fields');
   const message = def.confirmation || config.confirmation || 'Thank you, your message has been sent.';
   const ok = () => wantsJson ? json({ ok: true, message }) : new Response(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Sent</title><p>${esc(message)}</p><p><a href="${esc(req.headers.get('referer') || '/')}">Back</a></p>`, { headers: { 'content-type': 'text/html; charset=utf-8' } });
-  if (def.honeypot && String(data.get(def.honeypot) || '').trim() !== '') return ok(); // bot: pretend success
+  if ((def.honeypots || [def.honeypot]).some((n) => n && String(data.get(n) || '').trim() !== '')) return ok(); // bot: pretend success
   if (env.TURNSTILE_SECRET) {
     const token = data.get('cf-turnstile-response');
     if (!token || !(await verifyTurnstile(env, String(token), req.headers.get('cf-connecting-ip')))) return fail(400, 'Please complete the verification and try again.');

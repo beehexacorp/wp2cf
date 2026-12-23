@@ -229,3 +229,22 @@ test('client script sends a converted form exactly once, even with a theme submi
   await page.click('#other button');
   assert.equal(await page.evaluate(() => window.themeRuns), 2);
 });
+
+// Markup as Gravity and Akismet really print it: the trap class sits two levels above the input.
+const TRAPS = `<div class="gfield gfield--type-honeypot gform_validation_container"><label for="input_3_10">Name</label><div class="ginput_container"><input name="input_10" id="input_3_10" type="text"></div></div>
+<div style="display: none !important;" class="akismet-fields-container" data-prefix="ak_"><label>&#916;<textarea name="ak_hp_textarea"></textarea></label></div>`;
+
+test('spam traps nested in wrappers are never fields, and the Worker drops a post that fills any of them', async () => {
+  const { r } = run(GF(TRAPS));
+  assert.deepEqual(r.fields.map((f) => f.name), ['input_1.3', 'input_1.6', 'input_2', 'input_3']);
+  const reg = new FormRegistry(); reg.add(r, '/a/');
+  const { config } = resolveFormsConfig({ forms: reg.toJSON(), siteHost: 'example.com', local: { to: 'owner@example.com' } });
+  const worker = await loadWorker(config);
+  const sent = [];
+  const env = { EMAIL: { send: async (m) => { sent.push(m); return { messageId: '1' }; } }, ASSETS: { fetch: () => new Response('asset') } };
+  const post = (fields) => worker.fetch(new Request(`https://example.com/__wp2cf/forms/${r.id}`, { method: 'POST', body: new URLSearchParams({ 'input_1.3': 'A', input_2: 'a@b.co', ...fields }), headers: { origin: 'https://example.com', accept: 'application/json' } }), env);
+  for (const trap of ['input_9', 'input_10', 'ak_hp_textarea']) assert.equal((await post({ [trap]: 'spam' })).status, 200);
+  assert.equal(sent.length, 0);
+  assert.equal((await post({ input_10: '', ak_hp_textarea: '' })).status, 200);
+  assert.equal(sent.length, 1);
+});
