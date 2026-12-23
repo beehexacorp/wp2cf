@@ -142,8 +142,16 @@ export class Assets {
    *  never downloaded: the handlers (background slideshow, nav menu, carousel, …) then 404 on the new site and never run.
    *  Chunks sit in the runtime's own directory. */
   collectChunks(js, p) {
-    if (!js.includes('__webpack_require__')) return; // skips the (large) ordinary scripts
     const dir = path.posix.dirname(p);
+    // Elementor 4: frontend.js loads handlers with __elementorLoadChunk("<name>") from <assets>/js/chunks/<name>[.min].js (no hash)
+    if (js.includes('__elementorLoadChunk')) {
+      const suffix = js.match(/js\/chunks\/["']\s*\+\s*\w+\s*\+\s*["']([^"']*)["']/)?.[1] ?? '.js';
+      for (const m of js.matchAll(/__elementorLoadChunk\(\s*["']([\w-]+)["']\s*\)/g)) {
+        const q = path.posix.join(dir, 'chunks', m[1] + suffix);
+        if (this.isAsset(q) && !this.seen.has(q)) this.queue.add(q);
+      }
+    }
+    if (!js.includes('__webpack_require__')) return; // skips the (large) ordinary scripts
     for (const m of js.matchAll(/["']((?:[\w-]+\/)*(?:[\w-]+\.)?[0-9a-f]{16,32}\.(?:bundle\.)?(?:min\.)?js)["']/g)) {
       const q = path.posix.join(dir, m[1]);
       if (this.isAsset(q) && !this.seen.has(q)) this.queue.add(q);
