@@ -25,7 +25,9 @@ export async function captureRuntimeAssets({ assets, urls, settle = 4000 }) {
     for (const url of urls) {
       let loaded = false;
       for (const viewport of VIEWPORTS) {
-        const page = await browser.newPage({ viewport, ignoreHTTPSErrors: true });
+        // service workers would make requests the route below cannot see
+        const page = await browser.newPage({ viewport, ignoreHTTPSErrors: true, serviceWorkers: 'block' });
+        await page.route('**/*', (r) => (r.request().method() === 'GET' ? r.continue() : r.abort())); // only look: never submit anything
         page.on('request', (req) => {
           const u = req.url();
           if (req.method() !== 'GET' || req.resourceType() === 'document' || u.includes('??')) return;

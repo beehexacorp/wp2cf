@@ -2,7 +2,7 @@
 
 ## Unreleased
 - Fix (#19, #89, #94): files that JavaScript asks for while the page runs (Elementor/webpack chunks, ES module imports, consent scripts) were never
-  downloaded. export.mjs now loads the homepage and one page per template in Chromium, scrolls, and downloads what they request (`--no-browser` skips it).
+  downloaded. export.mjs now loads the homepage and one page per template in Chromium, scrolls, and downloads what they request (`--no-browser` skips it). Requests other than GET are blocked during these visits.
 - Fix: a consent checkbox whose value contains a link was rejected ("invalid choice") because the export had rewritten the link.
 - Fix: a filter dropdown without a submit button is no longer converted as a contact form; Gravity inline `onclick`/`onkeypress` handlers that call dropped scripts are removed.
 - Fix: a converted form was sent twice when the theme's own submit script was copied too (Houzez on oliversuites.com: two requests per click, spinner never stopped). The client script now takes the submit at window capture and stops other handlers. Existing workspaces keep their old `worker/index.mjs`: copy the new one over.

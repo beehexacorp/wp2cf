@@ -23,6 +23,8 @@ const FILES = {
   '/wp-content/consent.abc.js': 'export default 1;',
   '/wp-content/chunks/dialog.min.js': '1',
   '/wp-content/chunks/video.min.js': '1',
+  '/post/': '<!doctype html><body><script src="/wp-content/post.js"></script></body>',
+  '/wp-content/post.js': `fetch('/wp-admin/admin-ajax.php', { method: 'POST', body: 'a=1' }).catch(() => {}); navigator.sendBeacon('/beacon', 'x');`,
 };
 
 test('#19 #89 #94 files the running page asks for are downloaded', { skip: !hasPlaywright && 'playwright not installed' }, async () => {
@@ -42,5 +44,23 @@ test('#19 #89 #94 files the running page asks for are downloaded', { skip: !hasP
     for (const f of ['chunks/dialog.min.js', 'chunks/video.min.js', 'consent.abc.js']) assert.ok(fs.existsSync(path.join(publicDir, 'wp-content', f)), f);
     assert.equal(r.pages, 1);
     assert.ok(r.found >= 3, JSON.stringify(r));
+  } finally { server.close(); fs.rmSync(publicDir, { recursive: true, force: true }); }
+});
+
+test('visiting the old site never sends it anything but GET requests', { skip: !hasPlaywright && 'playwright not installed' }, async () => {
+  const sent = [];
+  const server = http.createServer((req, res) => {
+    if (req.method !== 'GET') sent.push(`${req.method} ${req.url}`);
+    const p = req.url.split('?')[0];
+    res.writeHead(p in FILES ? 200 : 404, { 'content-type': p.endsWith('.js') ? 'text/javascript' : 'text/html' });
+    res.end(FILES[p] || '');
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const publicDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wp2cf-rt-'));
+  try {
+    const assets = new Assets({ origin, hosts: new Set(['127.0.0.1']), publicDir });
+    await captureRuntimeAssets({ assets, urls: [`${origin}/post/`], settle: 500 });
+    assert.deepEqual(sent, []);
   } finally { server.close(); fs.rmSync(publicDir, { recursive: true, force: true }); }
 });
