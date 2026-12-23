@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- Fix (#95): a Font Awesome Kit locked to the live domain made every icon "missing" in compare. compare.mjs now requests the kit as the original domain, and the
+  survey reports that the preview may show no icons until its host is added to the kit's allowed domains.
+- Fix (#88): compare did not hide a modal backdrop that is translucent through `opacity` (CookieYes `.cky-overlay`).
+- Fix (#93): a page whose own CSS/JS/images answer 429 is shot again after `--retry-429` seconds (20), then reported as not compared instead of as a big diff.
+- Scripts that need a WordPress back end (#90 Akismet `ak_js`, #91 ClickCease `front-end.js` and LiteSpeed `guest.vary.php`, #39 RUM beacon) are kept and
+  listed in `migration/export.json` → `warnings` for the owner to decide.
+- `warnings` also names the spam protection a form loses (reCAPTCHA, hCaptcha, Turnstile, Akismet).
 - Fix (#79): images that theme JS builds by string concatenation (`AV2.img + "/warehouse.jpg"`, folder set from PHP) were never downloaded and 404ed on the
   new site (actuate.agency: 2 images). `"/name.ext"` literals in theme/plugin scripts are now tried in the image folders that already hold downloaded images of the same
   theme/plugin (plus `assets/img`, `assets/images`, `img`, `images`). Unresolved guesses are dropped silently, not listed in `assets.json` problems.

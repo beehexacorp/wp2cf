@@ -226,6 +226,41 @@ export function kindOf(cls) {
 // Scripts that must not reach the static site (forms, captcha, stats, WP REST nonces).
 export const DROP_SCRIPT = /wpr-beacon|rocket_beacon_data|wp-emoji|emoji-release|comment-reply|contact-form-7|wpcf7|recaptcha|grecaptcha|hcaptcha|turnstile|admin-bar|stats\.wp\.com|akismet|wpforms|gravityforms|gform|ninja-forms|fluentform|wp-api-fetch|wp\.apiFetch\.nonce|wpApiSettings|speculationrules|jetpack-stats|_stq\b/i;
 
+// Scripts that only work with a WordPress back end. They stay in the export (nothing is removed without the owner asking);
+// export.mjs lists them as warnings. Inline snippets are matched whole and only when small, so a theme bundle is not flagged.
+export function wordPressOnly({ src, delayedSrc, code = '' }) {
+  src ||= delayedSrc; // delay-JS plugins move the URL out of src (WP Rocket: data-rocket-src)
+  if (src) return /clickcease-click-fraud-protection\/includes\/assets\/js\/front-end/.test(src)
+    ? { name: 'ClickCease front-end.js', why: 'calls admin-ajax.php, which a static host does not have (console SyntaxError)' } : null;
+  if (code.length > 5000) return null;
+  const bare = code.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
+  if (/^\s*(?:document\.getElementById\(\s*["']ak_js_\d+["']\s*\)\.setAttribute\([^;]*\);?\s*)+$/.test(bare)) return { name: 'Akismet ak_js snippet', why: 'fills a hidden form field that the export removes (console TypeError)' };
+  if (/litespeed-cache\\?\/guest\.vary\.php/.test(bare)) return { name: 'LiteSpeed guest.vary.php ping', why: 'PHP endpoint is gone (failed request on every visit)' };
+  if (/sendBeacon\(\s*["'][^"']*(?:\\?\/wp-json\\?\/|admin-ajax\.php)/.test(bare)) return { name: 'RUM beacon to the WordPress API', why: 'endpoint is gone (failed request, data is lost)' };
+  return null;
+}
+
+// Spam protection of a form needs the WordPress back end to verify it, so it is lost on a static host. Returns the names found
+// in the form's markup or the page's script URLs.
+const SPAM_PROTECTION = [
+  ['reCAPTCHA', /g-recaptcha|wpcf7-recaptcha/i, /recaptcha/i],
+  ['hCaptcha', /h-captcha/i, /hcaptcha\.com/i],
+  ['Turnstile', /cf-turnstile/i, /challenges\.cloudflare\.com\/turnstile/i],
+  ['Akismet', /ak_js|akismet/i, /akismet/i],
+];
+export const spamProtection = (formHtml, scripts = []) =>
+  SPAM_PROTECTION.filter(([, inForm, inSrc]) => inForm.test(formHtml) || scripts.some((s) => inSrc.test(s))).map(([name]) => name);
+
+// Font Awesome Kits can be locked to the live domain: they answer 403 on localhost and preview hosts.
+export function isFontAwesomeKitHost(url) {
+  try { return /^(kit|ka-[a-z])\.fontawesome\.com$/.test(new URL(url).hostname); } catch { return false; }
+}
+/** Playwright route handler: request the kit as the original domain, and let the page that asked (another origin) read the answer. */
+export const serveFontAwesomeAs = (origin) => async (route) => {
+  const response = await route.fetch({ headers: { ...route.request().headers(), origin, referer: `${origin}/` } });
+  await route.fulfill({ response, headers: { ...response.headers(), 'access-control-allow-origin': '*' } });
+};
+
 // Decide by src (external) or by id + opening code (inline), never by a word buried in a config object.
 // WordPress localize/inline data (id ends -js-extra/-js-before/-js-after): id + the variable name it starts with only,
 // so a 300-char window cannot catch a key like Bricks' "recaptchaIds" inside bricksData.

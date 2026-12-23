@@ -102,6 +102,8 @@ verify and compare results.
    Rebuild, rerun `node $SKILL/scripts/compare.mjs --out <ws> --target http://127.0.0.1:<port>` (start
    `npx wrangler dev --port <port>` in the workspace). Ignore cookie banners, rotating widgets, live counters.
 4. **Things a static site cannot do** — handle each one, never drop silently:
+   - `export.json` → `warnings`: scripts that need a WordPress back end (they are **kept**) and form spam protection
+     that is lost. Put each one in the report; remove a script only if the owner asks;
    - external embeds (`externalEmbeds` in survey.json: HubSpot, Typeform, Calendly, …) keep working statically: add
      them to the go-live re-test list, no replacement needed;
    - forms (`pagesWithForms`, elements marked `data-wp2cf-form`): propose a replacement (a Worker endpoint that
