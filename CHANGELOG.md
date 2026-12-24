@@ -8,6 +8,10 @@
 - Scripts that need a WordPress back end (#90 Akismet `ak_js`, #91 ClickCease `front-end.js` and LiteSpeed `guest.vary.php`, #39 RUM beacon) are kept and
   listed in `migration/export.json` → `warnings` for the owner to decide.
 - `warnings` also names the spam protection a form loses (reCAPTCHA, hCaptcha, Turnstile, Akismet).
+- Fix: Gravity Forms and Akismet spam traps were converted into real form fields (actuate.agency: 26 of 26 forms), so bots got through and their text landed in the message. Traps are now recognised through their wrappers, and the Worker checks all of them, not only the first. Existing workspaces: re-run the export and copy the new `worker/index.mjs`.
+- Fix (#19, #89, #94): files that JavaScript asks for while the page runs (Elementor/webpack chunks, ES module imports, consent scripts) were never
+  downloaded. export.mjs now loads the homepage and one page per template in Chromium, scrolls, and downloads what they request (`--no-browser` skips it). Requests other than GET are blocked during these visits.
+- Fix (#87): embeds that render next to their own `<script>` (HubSpot forms without `target` and their `hsforms.net` loader, `document.write`) are no longer moved to the end of `<body>`, so the form stays in its column instead of appearing under the footer (silkcommerce.com, swankyagency.com: all 6 compare heights now equal).
 - Fix: a consent checkbox whose value contains a link was rejected ("invalid choice") because the export had rewritten the link.
 - Fix: a filter dropdown without a submit button is no longer converted as a contact form; Gravity inline `onclick`/`onkeypress` handlers that call dropped scripts are removed.
 - Fix: a converted form was sent twice when the theme's own submit script was copied too (Houzez on oliversuites.com: two requests per click, spinner never stopped). The client script now takes the submit at window capture and stops other handlers. Existing workspaces keep their old `worker/index.mjs`: copy the new one over.
