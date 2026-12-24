@@ -1,0 +1,2 @@
+# Bash scripts must keep LF line endings: a Windows checkout with core.autocrlf=true breaks them
+*.sh text eol=lf
