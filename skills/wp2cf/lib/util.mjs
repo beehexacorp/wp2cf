@@ -294,7 +294,12 @@ export const serveFontAwesomeAs = (origin) => async (route) => {
 // WordPress localize/inline data (id ends -js-extra/-js-before/-js-after): id + the variable name it starts with only,
 // so a 300-char window cannot catch a key like Bricks' "recaptchaIds" inside bricksData.
 export function shouldDropScript({ src, id = '', code = '' }) {
-  if (src) return DROP_SCRIPT.test(src);
+  if (src) {
+    // LiteSpeed renames minified files to a hash and inlines as data: URIs (#92): the URL says nothing, the id still does
+    if (/^data:[^,]*;base64,/.test(src)) return shouldDropScript({ id, code: Buffer.from(src.slice(src.indexOf(',') + 1), 'base64').toString('utf8') });
+    if (/\/litespeed\/js\/[0-9a-f]{32}\.js/.test(src)) return DROP_SCRIPT.test(id);
+    return DROP_SCRIPT.test(src);
+  }
   if (/-js-(extra|before|after)$/.test(id)) return DROP_SCRIPT.test(`${id} ${(code.match(/^\s*(?:var\s+|let\s+|const\s+|window\.)?[\w.$]+/) || [''])[0]}`);
   return DROP_SCRIPT.test(`${id} ${code.slice(0, 300)}`);
 }

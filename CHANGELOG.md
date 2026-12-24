@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Fix (#92): LiteSpeed renames minified scripts to a hash (or inlines them as `data:` URIs), so reCAPTCHA/Contact Form 7 modules were not dropped and threw `grecaptcha is not defined`. They are now recognised by their `id`.
+- Fix (#101): absolute URLs of the old site inside downloaded JS/JSON config files (Borlabs `pluginUrl`) are made relative, so the new site no longer loads scripts from the old one.
 - Fix (#95): a Font Awesome Kit locked to the live domain made every icon "missing" in compare. compare.mjs now requests the kit as the original domain, and the
   survey reports that the preview may show no icons until its host is added to the kit's allowed domains.
 - Fix (#88): compare did not hide a modal backdrop that is translucent through `opacity` (CookieYes `.cky-overlay`).

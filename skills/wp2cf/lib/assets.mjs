@@ -7,6 +7,15 @@ import { get, log, relativize, sitePath, pool, hash, cssRefs } from './util.mjs'
 const ASSET_EXT = /\.(jpe?g|png|gif|webp|avif|svg|ico|bmp|tiff?|css|js|mjs|json|map|woff2?|ttf|otf|eot|mp4|m4v|mov|webm|ogg|ogv|mp3|wav|m4a|flac|pdf|docx?|xlsx?|pptx?|zip|rar|7z|csv|txt|xml|gz|webmanifest|lottie|vtt|glb|gltf)$/i;
 export const MAX_FILE = 25 * 1024 * 1024; // Workers static assets per-file limit
 
+/** `https://<old site>/wp-content/…` (also JSON-escaped) → `/wp-content/…`. Only the asset folders; bytes stay as they were otherwise. */
+function relativizeAssetUrls(buf, hosts) {
+  let out = buf.toString('latin1'); // byte for byte: the pattern is ASCII
+  for (const h of hosts) {
+    out = out.replace(new RegExp(`(?<![\\w.-])(?:https?:)?(?:\\\\?/){2}${h.replace(/\./g, '\\.')}(?::\\d+)?(?=\\\\?/wp-(?:content|includes)\\\\?/)`, 'g'), '');
+  }
+  return Buffer.from(out, 'latin1');
+}
+
 export class Assets {
   constructor({ origin, hosts, publicDir, concurrency = 8, basePath = '/' }) {
     Object.assign(this, { origin, hosts, publicDir, concurrency, basePath });
@@ -125,7 +134,8 @@ export class Assets {
         this.collectCss(css, url);
         fs.writeFileSync(dest, relativize(css, this.hosts));
       } else {
-        fs.writeFileSync(dest, buf);
+        // JS config files carry the old site's absolute URLs (Borlabs pluginUrl, #101): the new site would load from the old one
+        fs.writeFileSync(dest, /\.(js|mjs|json)$/.test(p) ? relativizeAssetUrls(buf, this.hosts) : buf);
         if (p.endsWith('.js')) { const t = buf.toString('utf8'); this.collectChunks(t, p); this.collectJsImages(t, p); }
       }
       this.seen.set(p, 'ok');
