@@ -226,17 +226,22 @@ export function kindOf(cls) {
 // Scripts that must not reach the static site (forms, captcha, stats, WP REST nonces).
 export const DROP_SCRIPT = /wpr-beacon|rocket_beacon_data|wp-emoji|emoji-release|comment-reply|contact-form-7|wpcf7|recaptcha|grecaptcha|hcaptcha|turnstile|admin-bar|stats\.wp\.com|akismet|wpforms|gravityforms|gform|ninja-forms|fluentform|wp-api-fetch|wp\.apiFetch\.nonce|wpApiSettings|speculationrules|jetpack-stats|_stq\b/i;
 
-// Scripts that only work with a WordPress back end. They stay in the export (nothing is removed without the owner asking);
-// export.mjs lists them as warnings. Inline snippets are matched whole and only when small, so a theme bundle is not flagged.
+// Scripts that only work with a WordPress back end: on a static host they can only fail, so export.mjs removes them and lists
+// them as warnings. `removed: false` = also touches the page (a theme snippet with a beacon in it): kept, only reported.
+// Inline snippets are matched only when small, so a theme bundle is not flagged.
+const TOUCHES_PAGE = /querySelector|getElementById|getElementsBy|classList|innerHTML|\bjQuery\b|\$\(/;
 export function wordPressOnly({ src, delayedSrc, code = '' }) {
   src ||= delayedSrc; // delay-JS plugins move the URL out of src (WP Rocket: data-rocket-src)
+  if (/^data:[^,]*;base64,/.test(src)) { code = Buffer.from(src.slice(src.indexOf(',') + 1), 'base64').toString('utf8'); src = ''; }
   if (src) return /clickcease-click-fraud-protection\/includes\/assets\/js\/front-end/.test(src)
-    ? { name: 'ClickCease front-end.js', why: 'calls admin-ajax.php, which a static host does not have (console SyntaxError)' } : null;
+    ? { name: 'ClickCease front-end.js', why: 'calls admin-ajax.php, which a static host does not have (console SyntaxError)', removed: true } : null;
   if (code.length > 5000) return null;
   const bare = code.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
-  if (/^\s*(?:document\.getElementById\(\s*["']ak_js_\d+["']\s*\)\.setAttribute\([^;]*\);?\s*)+$/.test(bare)) return { name: 'Akismet ak_js snippet', why: 'fills a hidden form field that the export removes (console TypeError)' };
-  if (/litespeed-cache\\?\/guest\.vary\.php/.test(bare)) return { name: 'LiteSpeed guest.vary.php ping', why: 'PHP endpoint is gone (failed request on every visit)' };
-  if (/sendBeacon\(\s*["'][^"']*(?:\\?\/wp-json\\?\/|admin-ajax\.php)/.test(bare)) return { name: 'RUM beacon to the WordPress API', why: 'endpoint is gone (failed request, data is lost)' };
+  // matched whole (nothing but these calls), so it is safe to remove although it uses getElementById
+  if (/^\s*(?:document\.getElementById\(\s*["']ak_js_\d+["']\s*\)\.setAttribute\([^;]*\);?\s*)+$/.test(bare)) return { name: 'Akismet ak_js snippet', why: 'fills a hidden form field that the export removes (console TypeError)', removed: true };
+  const removed = !TOUCHES_PAGE.test(bare);
+  if (/litespeed-cache\\?\/guest\.vary\.php/.test(bare)) return { name: 'LiteSpeed guest.vary.php ping', why: 'PHP endpoint is gone (failed request on every visit)', removed };
+  if (/sendBeacon\(\s*["'][^"']*(?:\\?\/wp-json\\?\/|admin-ajax\.php)/.test(bare)) return { name: 'RUM beacon to the WordPress API', why: 'endpoint is gone (failed request, data is lost)', removed };
   return null;
 }
 

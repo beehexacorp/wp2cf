@@ -7,8 +7,8 @@
   survey reports that the preview may show no icons until its host is added to the kit's allowed domains.
 - Fix (#88): compare did not hide a modal backdrop that is translucent through `opacity` (CookieYes `.cky-overlay`).
 - Fix (#93): a page whose own CSS/JS/images answer 429 is shot again after `--retry-429` seconds (20), then reported as not compared instead of as a big diff.
-- Scripts that need a WordPress back end (#90 Akismet `ak_js`, #91 ClickCease `front-end.js` and LiteSpeed `guest.vary.php`, #39 RUM beacon) are kept and
-  listed in `migration/export.json` → `warnings` for the owner to decide.
+- Scripts that only work with a WordPress back end (#90 Akismet `ak_js`, #91 ClickCease `front-end.js` and LiteSpeed `guest.vary.php`, #39 RUM beacon) are removed
+  from the export and listed in `migration/export.json` → `warnings`. An inline snippet that also changes the page is kept and only listed.
 - `warnings` also names the spam protection a form loses (reCAPTCHA, hCaptcha, Turnstile, Akismet).
 - Fix: Gravity Forms and Akismet spam traps were converted into real form fields (actuate.agency: 26 of 26 forms), so bots got through and their text landed in the message. Traps are now recognised through their wrappers, and the Worker checks all of them, not only the first. Existing workspaces: re-run the export and copy the new `worker/index.mjs`.
 - Fix (#19, #89, #94): files that JavaScript asks for while the page runs (Elementor/webpack chunks, ES module imports, consent scripts) were never
