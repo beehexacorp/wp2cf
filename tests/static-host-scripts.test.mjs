@@ -1,4 +1,4 @@
-// Scripts that only work with a WordPress back end stay in the export; the owner is warned instead.
+// Scripts that only work with a WordPress back end are removed from the export and named in the warnings.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { shouldDropScript, wordPressOnly, spamProtection } from '../skills/wp2cf/lib/util.mjs';
@@ -8,10 +8,20 @@ const CLICKCEASE = '/wp-content/plugins/clickcease-click-fraud-protection/includ
 const LITESPEED = `var v=1;${'/* pad */'.repeat(50)}fetch("/wp-content/plugins/litespeed-cache/guest.vary.php",{method:"POST"});`;
 const BEACON = 'addEventListener("pagehide",()=>navigator.sendBeacon("/wp-json/obx/v1/vitals",d));';
 
-test('#90 #91 #39 WordPress-only scripts are reported, not dropped', () => {
-  for (const s of [{ code: AKISMET }, { src: CLICKCEASE }, { delayedSrc: CLICKCEASE, id: 'clickceaseFrontEnd-js' }, { code: LITESPEED }, { code: BEACON }]) {
-    assert.ok(wordPressOnly(s), JSON.stringify(s).slice(0, 80));
-    assert.equal(shouldDropScript(s), false, JSON.stringify(s).slice(0, 80));
+test('#90 #91 #39 dead WordPress-only scripts are removed (and named)', () => {
+  const dataUri = `data:text/javascript;base64,${Buffer.from(LITESPEED).toString('base64')}`;
+  for (const s of [{ code: AKISMET }, { src: CLICKCEASE }, { delayedSrc: CLICKCEASE, id: 'clickceaseFrontEnd-js' }, { code: LITESPEED }, { code: BEACON }, { src: dataUri }]) {
+    const w = wordPressOnly(s);
+    assert.ok(w?.name, JSON.stringify(s).slice(0, 80));
+    assert.equal(w.removed, true, JSON.stringify(s).slice(0, 80));
+  }
+});
+
+test('a beacon bundled with page behaviour is kept and only reported', () => {
+  for (const code of [`document.querySelector(".menu").classList.add("on");${BEACON}`, `jQuery(function(){});${LITESPEED}`]) {
+    const w = wordPressOnly({ code });
+    assert.ok(w?.name);
+    assert.equal(w.removed, false, code.slice(0, 80));
   }
 });
 

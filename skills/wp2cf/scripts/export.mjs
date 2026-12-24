@@ -244,7 +244,7 @@ function frag(html) {
 
 /** Parse + clean one page; pull SEO tags and CSS/JS out of the DOM. Deterministic (same input → same DOM). */
 const wpOnly = new Map(); // things that need WordPress, reported as warnings
-const warn = (w, p) => { const k = `${w.name}: ${w.why}`; if (!wpOnly.has(k)) wpOnly.set(k, { ...w, pages: new Set() }); wpOnly.get(k).pages.add(p); };
+const warn = (w, p) => { const k = `${w.name}: ${w.why}: ${w.removed}`; if (!wpOnly.has(k)) wpOnly.set(k, { ...w, pages: new Set() }); wpOnly.get(k).pages.add(p); };
 function prepare(p) {
   const $ = cheerio.load(readRaw(p));
   $('#wpadminbar, link[rel=EditURI], link[rel=wlwmanifest], link[rel=pingback], link[rel=shortlink], link[rel="https://api.w.org/"], link[rel=profile], meta[name=generator], link[type="application/json+oembed"], link[type="text/xml+oembed"], link[rel=alternate][type="application/rss+xml"], link[rel=alternate][type="application/atom+xml"]').remove();
@@ -289,7 +289,7 @@ function prepare(p) {
     if (shouldDropScript(script)) return true;
     const w = wordPressOnly({ ...script, delayedSrc: $e.attr('data-rocket-src') });
     if (w) warn(w, p);
-    return false;
+    return !!w?.removed;
   };
   const keep = (el) => ($(el).is('script') && dropScript(el) ? null : frag($.html(el)));
   const head = $('head').children(HEAD_KEEP).toArray().map(keep).filter(Boolean);
@@ -633,9 +633,9 @@ const result = {
   assets: assets.summary(), pagesWithForms: index.filter((i) => i.forms).length, forms: formRegistry.toJSON().counts,
   rootFiles,
   // for the owner to decide: scripts that need WordPress stay in the export; spam protection cannot come along
-  warnings: [...wpOnly.values()].map((w) => ({ script: w.name, why: w.why, pages: w.pages.size })),
+  warnings: [...wpOnly.values()].map((w) => ({ script: w.name, why: w.why, removed: w.removed, pages: w.pages.size })),
   runtimeAssets,
 };
-for (const w of result.warnings) log(`warning: ${w.script} on ${w.pages} page(s): ${w.why}`);
+for (const w of result.warnings) log(`warning: ${w.script}${w.removed ? ' (removed)' : ''} on ${w.pages} page(s): ${w.why}`);
 writeJSON(path.join(ws.root, 'migration/export.json'), result);
 console.log(JSON.stringify(result, null, 2));
