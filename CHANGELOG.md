@@ -24,6 +24,7 @@
   (login, WooCommerce, GET, posts to another host). `scaffold.mjs` adds `worker/` (+ `forms.config.json`, `send_email` binding, `run_worker_first`) only when forms were converted.
   Default delivery is Cloudflare Email Service; recipients and options live in `forms.local.json` (kept across re-runs). `verify.mjs` fails on a converted form without a recipient and
   on an unsupported form that is not acknowledged (with a reason) — never silent. Preview runs in dry-run (no mail) unless `previewSend: true`. Design: `docs/superpowers/specs/2026-12-22-contact-forms-design.md`.
+- Fix: addresses behind Cloudflare email protection showed as "[email protected]" on the new site. They are decoded at export (listed in `warnings`).
 - Fix (#79): images that theme JS builds by string concatenation (`AV2.img + "/warehouse.jpg"`, folder set from PHP) were never downloaded and 404ed on the
   new site (actuate.agency: 2 images). `"/name.ext"` literals in theme/plugin scripts are now tried in the image folders that already hold downloaded images of the same
   theme/plugin (plus `assets/img`, `assets/images`, `img`, `images`). Unresolved guesses are dropped silently, not listed in `assets.json` problems.

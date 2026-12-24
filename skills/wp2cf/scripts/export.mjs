@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as cheerio from 'cheerio';
-import { args, basePathOf, get, getJSON, log, readJSON, writeJSON, writeFile, workspace, sitePath, queryPath, relativize, denitro, frontmatter, hash, pool, kindOf, shouldDropScript, rendersInPlace, wordPressOnly, spamProtection, spamWhy, restRecordPath, isPrivateType, sampleLinksToOrigin, isSampleRun, HEAD_KEEP_META, SLOT_MARK, lcaPath, splitSlots } from '../lib/util.mjs';
+import { args, basePathOf, get, getJSON, log, readJSON, writeJSON, writeFile, workspace, sitePath, queryPath, relativize, denitro, frontmatter, hash, pool, kindOf, shouldDropScript, rendersInPlace, wordPressOnly, spamProtection, decodeCfEmails, spamWhy, restRecordPath, isPrivateType, sampleLinksToOrigin, isSampleRun, HEAD_KEEP_META, SLOT_MARK, lcaPath, splitSlots } from '../lib/util.mjs';
 import { Assets, MAX_FILE } from '../lib/assets.mjs';
 import { captureRuntimeAssets } from '../lib/runtime.mjs';
 import { analyzeForm, applyConversion, FormRegistry, FORM_SCRIPT } from '../lib/forms.mjs';
@@ -248,6 +248,7 @@ const warn = (w, p) => { const k = `${w.name}: ${w.why}`; if (!wpOnly.has(k)) wp
 function prepare(p) {
   const $ = cheerio.load(readRaw(p));
   $('#wpadminbar, link[rel=EditURI], link[rel=wlwmanifest], link[rel=pingback], link[rel=shortlink], link[rel="https://api.w.org/"], link[rel=profile], meta[name=generator], link[type="application/json+oembed"], link[type="text/xml+oembed"], link[rel=alternate][type="application/rss+xml"], link[rel=alternate][type="application/atom+xml"]').remove();
+  if (decodeCfEmails($)) warn({ name: 'Cloudflare email protection', why: 'addresses decoded into plain HTML (bots can read them unless email obfuscation is on for the new zone)' }, p);
   const forms = [];
   const scriptSrcs = $('script').toArray().map((el) => $(el).attr('src') || $(el).attr('data-rocket-src') || '');
   let convertedHere = false;
