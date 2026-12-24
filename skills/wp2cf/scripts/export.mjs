@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as cheerio from 'cheerio';
-import { args, basePathOf, get, getJSON, log, readJSON, writeJSON, writeFile, workspace, sitePath, queryPath, relativize, denitro, frontmatter, hash, pool, kindOf, shouldDropScript, rendersInPlace, restRecordPath, isPrivateType, sampleLinksToOrigin, isSampleRun, HEAD_KEEP_META, SLOT_MARK, lcaPath, splitSlots } from '../lib/util.mjs';
+import { args, basePathOf, get, getJSON, log, readJSON, writeJSON, writeFile, workspace, sitePath, queryPath, relativize, denitro, frontmatter, hash, pool, kindOf, shouldDropScript, rendersInPlace, wordPressOnly, spamProtection, spamWhy, restRecordPath, isPrivateType, sampleLinksToOrigin, isSampleRun, HEAD_KEEP_META, SLOT_MARK, lcaPath, splitSlots } from '../lib/util.mjs';
 import { Assets, MAX_FILE } from '../lib/assets.mjs';
 import { captureRuntimeAssets } from '../lib/runtime.mjs';
 import { analyzeForm, applyConversion, FormRegistry, FORM_SCRIPT } from '../lib/forms.mjs';
@@ -243,10 +243,13 @@ function frag(html) {
 }
 
 /** Parse + clean one page; pull SEO tags and CSS/JS out of the DOM. Deterministic (same input → same DOM). */
+const wpOnly = new Map(); // things that need WordPress, reported as warnings
+const warn = (w, p) => { const k = `${w.name}: ${w.why}`; if (!wpOnly.has(k)) wpOnly.set(k, { ...w, pages: new Set() }); wpOnly.get(k).pages.add(p); };
 function prepare(p) {
   const $ = cheerio.load(readRaw(p));
   $('#wpadminbar, link[rel=EditURI], link[rel=wlwmanifest], link[rel=pingback], link[rel=shortlink], link[rel="https://api.w.org/"], link[rel=profile], meta[name=generator], link[type="application/json+oembed"], link[type="text/xml+oembed"], link[rel=alternate][type="application/rss+xml"], link[rel=alternate][type="application/atom+xml"]').remove();
   const forms = [];
+  const scriptSrcs = $('script').toArray().map((el) => $(el).attr('src') || $(el).attr('data-rocket-src') || '');
   let convertedHere = false;
   const scriptText = $('script').toArray().map((x) => $(x).html() || '').join('\n');
   $('form').each((_, f) => {
@@ -254,9 +257,11 @@ function prepare(p) {
     const kind = $f.is('.search-form, [role=search]') || $f.find('input[name=s]').length ? 'search' : $f.is('.comment-form, #commentform') ? 'comment' : 'form';
     if (kind === 'comment') { const r = $f.closest('#respond, .comment-respond'); (r.length ? r : $f).remove(); return; }
     let res;
-    if (kind === 'form') { // before the hidden inputs go: adapters read form ids from them
+    if (kind === 'form') { // before the hidden inputs go: adapters read form ids from them, and Akismet's marker is one of them
+      const spam = spamProtection($.html(f), scriptSrcs);
       res = analyzeForm($, $f, { hosts, scriptText });
       formRegistry.add(res, p);
+      for (const name of spam) warn({ name: `${name} spam protection`, why: spamWhy(res.status) }, p);
       if (res.status === 'converted' || res.status === 'partial') { applyConversion($, $f, res); convertedHere = true; }
     }
     if (kind !== 'search') $f.find('input[type=hidden]:not([data-wp2cf-keep])').remove(); // nonces/post ids: useless statically, break dedupe
@@ -278,7 +283,13 @@ function prepare(p) {
   $(SEO_SEL).remove();
   // drop by src (external) or by id + opening code (inline) — never by a word buried in a config object
   // (e.g. a theme's settings JSON mentioning "recaptcha" must survive, the theme JS needs it)
-  const dropScript = (el) => { const $e = $(el); return shouldDropScript({ src: $e.attr('src'), id: $e.attr('id') || '', code: $e.html() || '' }); };
+  const dropScript = (el) => {
+    const $e = $(el); const script = { src: $e.attr('src'), id: $e.attr('id') || '', code: $e.html() || '' };
+    if (shouldDropScript(script)) return true;
+    const w = wordPressOnly({ ...script, delayedSrc: $e.attr('data-rocket-src') });
+    if (w) warn(w, p);
+    return false;
+  };
   const keep = (el) => ($(el).is('script') && dropScript(el) ? null : frag($.html(el)));
   const head = $('head').children(HEAD_KEEP).toArray().map(keep).filter(Boolean);
   // scripts/styles in <body> become foot fragments (order kept); removed from the DOM so shells stay clean.
@@ -620,7 +631,10 @@ const result = {
   sample: crawl.sample ? crawl.sample.targets : undefined,
   assets: assets.summary(), pagesWithForms: index.filter((i) => i.forms).length, forms: formRegistry.toJSON().counts,
   rootFiles,
+  // for the owner to decide: scripts that need WordPress stay in the export; spam protection cannot come along
+  warnings: [...wpOnly.values()].map((w) => ({ script: w.name, why: w.why, pages: w.pages.size })),
   runtimeAssets,
 };
+for (const w of result.warnings) log(`warning: ${w.script} on ${w.pages} page(s): ${w.why}`);
 writeJSON(path.join(ws.root, 'migration/export.json'), result);
 console.log(JSON.stringify(result, null, 2));

@@ -31,7 +31,7 @@ function startSite({ rest = true } = {}) {
     switch (u.pathname) {
       case '/': return send(page('<p>home</p>', `<link rel="https://api.w.org/" href="${origin}/wp-json/"><link rel="stylesheet" href="/wp-content/themes/t/style.css"><script src="https://cdn-4.convertexperiments.com/v1/js/1-2.js"></script>`));
       case '/hello/': return send(page('<div id="respond"><form id="commentform"></form></div><iframe src="https://forms.newvendor.io/f/1"></iframe><form action="https://other.example/submit"><input name="e"></form><form action="/search" role="search"><input name="s"></form>',
-        '<script src="https://js.hsforms.net/forms/embed/v2.js"></script><script>hbspt.forms.create({portalId:"1",formId:"2"});</script><script src="https://www.googletagmanager.com/gtm.js"></script><script src="/wp-content/plugins/js_composer/assets/js/x.js"></script>'));
+        '<script src="https://js.hsforms.net/forms/embed/v2.js"></script><script>hbspt.forms.create({portalId:"1",formId:"2"});</script><script src="https://www.googletagmanager.com/gtm.js"></script><script src="/wp-content/plugins/js_composer/assets/js/x.js"></script><script src="https://kit.fontawesome.com/20892a2a5e.js" crossorigin="anonymous"></script>'));
       case '/about/': return send(page('<p>about</p>'));
       case '/contact/': return send(page('<form action="/x"><input name="a"></form>',
         '<script src="/wp-content/plugins/fluent-form/x.js"></script><script>var c={ajax:"/wp-admin/admin-ajax.php",r:"/wp-json/custom/v1/submit"};</script>'));
@@ -58,6 +58,7 @@ test('detects plugins from subpage assets, REST namespaces and sitemap names', a
   assert.ok(s.plugins.includes('fluent-form'), 'plugin only loaded on /contact/ found');
   assert.match(r, /Fluent Forms/);
   assert.match(r, /Quiz Survey Master/);
+  assert.equal(s.fontAwesomeKit, true, 'compare needs to know about the kit');
   assert.match(r, /Forminator/);
   assert.match(r, /WooCommerce/);
   assert.match(r, /Cache\/optimizer/);
@@ -102,4 +103,9 @@ test('#40 A/B-testing script is listed and flagged as expected compare noise', a
   const s = await surveyOf();
   assert.deepEqual(s.abTesting, ['cdn-4.convertexperiments.com']);
   assert.match(s.risks.join('\n'), /A\/B-testing.*convertexperiments.*--keep-ab/);
+});
+
+test('a Font Awesome Kit is reported as possibly locked to the live domain (#95)', async () => {
+  const s = await surveyOf();
+  assert.ok(s.risks.some((r) => /Font Awesome Kit/.test(r) && /preview/.test(r)), JSON.stringify(s.risks));
 });

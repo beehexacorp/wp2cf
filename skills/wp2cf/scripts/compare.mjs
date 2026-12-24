@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Step 6 — visual comparison old vs new. Usage:
-//   compare.mjs --out <workspace> --target <http://localhost:8787 | https://preview…workers.dev> [--n 12] [--paths /a/,/b/] [--css-wait 16]
+//   compare.mjs --out <workspace> --target <http://localhost:8787 | https://preview…workers.dev> [--n 12] [--paths /a/,/b/] [--css-wait 16] [--retry-429 20]
 // Picks sample URLs (home + one per page kind + random), screenshots both sites at desktop (1366) and mobile (390),
 // computes % of differing pixels, writes migration/compare/<slug>-<vp>.png (old | new | diff side by side)
 // and migration/compare/report.json. The agent then LOOKS at the worst images and fixes templates/CSS.
@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
-import { args, challengePage, readJSON, writeJSON, workspace, compareFileName, hostBlockedBy } from '../lib/util.mjs';
+import { args, challengePage, readJSON, writeJSON, workspace, compareFileName, hostBlockedBy, isFontAwesomeKitHost, serveFontAwesomeAs } from '../lib/util.mjs';
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -39,6 +39,8 @@ else {
 
 // max seconds to wait for delayed CSS (Perfmatters wakes it on interaction or after 15 s); 0 = don't wait
 const CSS_WAIT_MS = (Number.isFinite(Number(a['css-wait'])) && a['css-wait'] !== true ? Number(a['css-wait']) : 16) * 1000;
+// seconds to wait before shooting a page again when its own CSS/JS/images were rate limited (HTTP 429)
+const RETRY_429_MS = (Number.isFinite(Number(a['retry-429'])) && a['retry-429'] !== true ? Number(a['retry-429']) : 20) * 1000;
 const VIEWPORTS = [{ name: 'desktop', width: 1366, height: 900 }, { name: 'mobile', width: 390, height: 844 }];
 const MAX_H = 5000;      // composite PNG shows at most this many px (the diff % covers the whole page)
 const MAX_CAPTURE = 16000; // screenshot/scroll cap for extremely tall pages
@@ -66,8 +68,20 @@ function unloadedImages() {
   return { total, unloaded: bad.length, urls: [...new Set(bad)].slice(0, 100) };
 }
 
+// A rate-limited page renders unstyled: the difference would be blamed on the migration. Retry once, then leave the pair out.
 async function shot(ctx, url) {
+  let r = await capture(ctx, url);
+  if (!r.throttled) return r;
+  await new Promise((res) => setTimeout(res, RETRY_429_MS));
+  r = await capture(ctx, url);
+  return r.throttled ? { buf: null, status: `blocked: HTTP 429 on ${r.throttled} sub-resource(s)` } : r;
+}
+
+async function capture(ctx, url) {
   const page = await ctx.newPage();
+  const host = new URL(url).host;
+  let throttled = 0; // only the page's own host: a rate-limited third-party tracker does not break the rendering
+  page.on('response', (res) => { if (res.status() === 429 && new URL(res.url()).host === host && ['stylesheet', 'script', 'image', 'font'].includes(res.request().resourceType())) throttled++; });
   try {
     const resp = await page.goto(url, { waitUntil: 'networkidle', timeout: 45000 }).catch(() => page.goto(url, { waitUntil: 'load', timeout: 45000 }));
     // an error page or a bot-challenge interstitial must not be diffed as if it were the real page
@@ -118,7 +132,7 @@ async function shot(ctx, url) {
         if (cs.position !== 'fixed') continue;
         if (re.test(e.innerText || e.getAttribute('aria-label') || '')) { e.style.setProperty('display', 'none', 'important'); continue; }
         // the dimming backdrop of a modal is a separate empty element: near full-viewport, translucent background, no text/media inside
-        const m = /rgba?\(([^)]+)\)/.exec(cs.backgroundColor); const a = m ? (m[1].split(',')[3] === undefined ? 1 : +m[1].split(',')[3]) : 0;
+        const m = /rgba?\(([^)]+)\)/.exec(cs.backgroundColor); const a = (m ? (m[1].split(',')[3] === undefined ? 1 : +m[1].split(',')[3]) : 0) * cs.opacity; // CookieYes dims with opacity, not an alpha colour
         const r = e.getBoundingClientRect();
         if (a > 0.05 && a < 0.95 && r.width >= innerWidth * 0.9 && r.height >= innerHeight * 0.9 && !(e.innerText || '').trim() && !e.querySelector('img,video,canvas,svg,iframe')) e.style.setProperty('display', 'none', 'important');
       }
@@ -132,7 +146,7 @@ async function shot(ctx, url) {
     const buf = await page.screenshot(h > MAX_CAPTURE
       ? { fullPage: true, clip: { x: 0, y: 0, width: page.viewportSize().width, height: MAX_CAPTURE } }
       : { fullPage: true });
-    return { buf, height: h, images, status: 'ok' };
+    return { buf, height: h, images, throttled, status: 'ok' };
   } catch (e) { return { buf: null, status: e.message.slice(0, 120) }; }
   finally { await page.close(); }
 }
@@ -181,6 +195,8 @@ const report = [];
 for (const vp of VIEWPORTS) {
   const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: 1, userAgent: vp.name === 'mobile' ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1' : undefined });
   if (AB_BLOCK.length) await ctx.route((u) => hostBlockedBy(u.href, AB_BLOCK), (r) => r.abort());
+  // only for kit sites: any route turns Playwright's HTTP cache off, and lazy images are then shot blank
+  if (survey.fontAwesomeKit) await ctx.route((u) => isFontAwesomeKitHost(u.href), serveFontAwesomeAs(new URL(survey.origin).origin));
   for (const p of paths) {
     const oldUrl = new URL(encodeURI(p), survey.origin).href;
     const newUrl = new URL(encodeURI(p), a.target).href;

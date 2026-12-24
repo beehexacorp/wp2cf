@@ -107,3 +107,60 @@ test('compare: an image stuck on its lazy-load placeholder on the new site only 
     assert.equal(r.imagesNotLoaded.extra, 1);
   } finally { oldSite.close(); newSite.close(); }
 });
+
+async function compareSites(oldHandler, newHandler, paths, extra = [], survey = {}) {
+  const listen = (h) => new Promise((r) => { const s = http.createServer(h); s.listen(0, '127.0.0.1', () => r({ origin: `http://127.0.0.1:${s.address().port}`, close: () => s.close() })); });
+  const oldSite = await listen(oldHandler), newSite = await listen(newHandler);
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'wp2cf-compare-x-'));
+  fs.mkdirSync(path.join(ws, 'migration'), { recursive: true });
+  fs.writeFileSync(path.join(ws, 'migration/survey.json'), JSON.stringify({ origin: oldSite.origin, ...survey }));
+  try {
+    await new Promise((resolve, reject) => execFile('node',
+      [path.join(scripts, 'compare.mjs'), '--out', ws, '--target', newSite.origin, '--paths', paths, ...extra],
+      { maxBuffer: 1 << 26 }, (e, out, err) => (e ? reject(Object.assign(e, { stderr: err })) : resolve(out))));
+    return JSON.parse(fs.readFileSync(path.join(ws, 'migration/compare/report.json'), 'utf8'));
+  } finally { oldSite.close(); newSite.close(); }
+}
+const html = (res, body) => { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(body); };
+
+test('compare: a modal backdrop made translucent with opacity is hidden (#88)', { skip: !hasBrowser && 'playwright/chromium not installed' }, async () => {
+  const content = '<div style="height:600px;background:#eee"></div>';
+  const overlay = '<div class="cky-overlay" style="position:fixed;inset:0;background:#000;opacity:.4"></div>';
+  const report = await compareSites((q, s) => html(s, page(content + overlay)), (q, s) => html(s, page(content)), '/');
+  const d = report.find((r) => r.viewport === 'desktop');
+  assert.ok(d.diffPct < 0.5, `backdrop hidden (diffPct ${d.diffPct})`);
+});
+
+test('compare: a page whose stylesheet answers 429 is not compared, one that recovers on retry is (#93)', { skip: !hasBrowser && 'playwright/chromium not installed' }, async () => {
+  const body = (css) => `<!doctype html><html><head><title>P</title><link rel="stylesheet" href="${css}"></head><body><div class="b"></div></body></html>`;
+  const style = '.b{height:600px;background:#00f}';
+  let hits = 0;
+  const handler = (limit) => (req, res) => {
+    if (req.url.endsWith('.css')) {
+      if (limit && (req.url === '/limited.css' || hits++ === 0)) { res.writeHead(429); return res.end('slow down'); }
+      res.writeHead(200, { 'content-type': 'text/css' }); return res.end(style);
+    }
+    html(res, body(req.url === '/limited/' ? '/limited.css' : '/once.css'));
+  };
+  const report = await compareSites(handler(true), handler(false), '/limited/,/once/', ['--retry-429', '0']);
+  const d = (p) => report.find((r) => r.path === p && r.viewport === 'desktop');
+  assert.match(d('/limited/').old, /^blocked: HTTP 429/);
+  assert.equal(d('/limited/').diffPct, undefined);
+  assert.equal(d('/once/').old, 'ok');
+  assert.ok(d('/once/').diffPct < 0.5, `retried page is styled (diffPct ${d('/once/').diffPct})`);
+});
+
+// Playwright turns the HTTP cache off as soon as a route is registered, and lazy images are then shot blank.
+test('compare: requests are only intercepted when the site uses a Font Awesome Kit', { skip: !hasBrowser && 'playwright/chromium not installed' }, async () => {
+  const hitsWith = async (survey) => {
+    let hits = 0;
+    const handler = (q, s) => {
+      if (q.url === '/data') { hits++; s.writeHead(200, { 'cache-control': 'max-age=600' }); return s.end('x'); }
+      html(s, page("<script>fetch('/data').then((r) => r.text()).then(() => fetch('/data'))</script>"));
+    };
+    await compareSites((q, s) => html(s, page('')), handler, '/', [], survey);
+    return hits;
+  };
+  assert.equal(await hitsWith({}), 2, 'one request per viewport: the second fetch comes from the cache');
+  assert.equal(await hitsWith({ fontAwesomeKit: true }), 4, 'kit sites are intercepted');
+});
