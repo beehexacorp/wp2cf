@@ -58,6 +58,7 @@ test('detects plugins from subpage assets, REST namespaces and sitemap names', a
   assert.ok(s.plugins.includes('fluent-form'), 'plugin only loaded on /contact/ found');
   assert.match(r, /Fluent Forms/);
   assert.match(r, /Quiz Survey Master/);
+  assert.equal(s.fontAwesomeKit, true, 'compare needs to know about the kit');
   assert.match(r, /Forminator/);
   assert.match(r, /WooCommerce/);
   assert.match(r, /Cache\/optimizer/);

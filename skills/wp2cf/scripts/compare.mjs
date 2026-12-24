@@ -195,7 +195,8 @@ const report = [];
 for (const vp of VIEWPORTS) {
   const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: 1, userAgent: vp.name === 'mobile' ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1' : undefined });
   if (AB_BLOCK.length) await ctx.route((u) => hostBlockedBy(u.href, AB_BLOCK), (r) => r.abort());
-  await ctx.route((u) => isFontAwesomeKitHost(u.href), serveFontAwesomeAs(new URL(survey.origin).origin));
+  // only for kit sites: any route turns Playwright's HTTP cache off, and lazy images are then shot blank
+  if (survey.fontAwesomeKit) await ctx.route((u) => isFontAwesomeKitHost(u.href), serveFontAwesomeAs(new URL(survey.origin).origin));
   for (const p of paths) {
     const oldUrl = new URL(encodeURI(p), survey.origin).href;
     const newUrl = new URL(encodeURI(p), a.target).href;
