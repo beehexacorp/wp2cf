@@ -248,3 +248,18 @@ test('spam traps nested in wrappers are never fields, and the Worker drops a pos
   assert.equal((await post({ input_10: '', ak_hp_textarea: '' })).status, 200);
   assert.equal(sent.length, 1);
 });
+
+test('Worker: unlabelled hidden values are kept, but listed apart from what the visitor typed', async () => {
+  const { r } = run(GF().replace('<div class="gform_fields">', '<div class="gform_fields"><div class="gfield gfield--type-hidden"><input name="input_7" type="hidden" value=""></div>'));
+  const reg = new FormRegistry(); reg.add(r, '/a/');
+  const { config } = resolveFormsConfig({ forms: reg.toJSON(), siteHost: 'example.com', local: { to: 'owner@example.com' } });
+  const worker = await loadWorker(config);
+  const sent = [];
+  const env = { EMAIL: { send: async (m) => { sent.push(m); return { messageId: '1' }; } }, ASSETS: { fetch: () => new Response('asset') } };
+  const post = (fields) => worker.fetch(new Request(`https://example.com/__wp2cf/forms/${r.id}`, { method: 'POST', body: new URLSearchParams({ 'input_1.3': 'Ann', input_2: 'a@b.co', ...fields }), headers: { origin: 'https://example.com', accept: 'application/json' } }), env);
+  assert.equal((await post({ input_7: 'contact', input_3: 'hi' })).status, 200);
+  assert.match(sent[0].text, /Message: hi\n\nHidden values:\ninput_7: contact\n/);
+  assert.match(sent[0].html, /Message<\/th>.*Hidden values.*input_7<\/th><td>contact/s);
+  assert.equal((await post({ input_7: '' })).status, 200);
+  assert.doesNotMatch(sent[1].text, /Hidden values/);
+});
