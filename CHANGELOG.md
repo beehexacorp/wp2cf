@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.5.0 — 2026-12-25
 - Forms: values of hidden fields that have no label (Gravity `input_N`, mostly tracking) were mixed in with what the visitor typed. Email and Telegram messages now list them last, under "Hidden values"; webhooks get every field, flagged `unlabelled`. Existing workspaces: copy the new `worker/index.mjs`.
 - Fix (#92): LiteSpeed renames minified scripts to a hash (or inlines them as `data:` URIs), so reCAPTCHA/Contact Form 7 modules were not dropped and threw `grecaptcha is not defined`. They are now recognised by their `id`.
 - Fix (#101): absolute URLs of the old site inside downloaded JS/JSON config files (Borlabs `pluginUrl`) are made relative, so the new site no longer loads scripts from the old one.

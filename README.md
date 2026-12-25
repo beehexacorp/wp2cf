@@ -130,7 +130,7 @@ Content stays editable: change a file in `content/pages/` and rebuild.
 wp2cf flags these. It never drops them silently:
 
 - **Forms**: Gravity Forms, Contact Form 7, WPForms, Elementor Forms and plain HTML forms are converted to a Worker endpoint that emails the
-  submission (Cloudflare Email Service by default) or posts it to a webhook; recipient and sender from the environment (`WP2CF_FORMS_TO`, `WP2CF_FORMS_FROM`, e.g. in `~/.config/wp2cf/env`), other options in `forms.local.json` (which wins over the env). Forms it cannot convert (conditional logic,
+  submission (Cloudflare Email Service by default) or sends it to a webhook or a Telegram chat; recipient and sender from the environment (`WP2CF_FORMS_TO`, `WP2CF_FORMS_FROM`, e.g. in `~/.config/wp2cf/env`), other options in `forms.local.json` (which wins over the env). Forms it cannot convert (conditional logic,
   multi-step, file upload, payments, other plugins) are listed in `migration/forms.json` and make `verify` fail until fixed or acknowledged with a reason.
 - **Site search** (`?s=`) becomes client-side search (e.g. Pagefind) or is removed.
 - **Comments**: existing ones are kept as HTML; new comments are turned off.
@@ -148,7 +148,6 @@ Only migrate sites you own or are authorised to migrate. The crawler identifies 
 ## Roadmap
 
 - Listing generator for blog home, category and tag pages, so new posts appear automatically
-- Form replacement Worker (email / webhook)
 - Pagefind search
 - Optional Markdown bodies for simple post content
 - R2 offload for large media libraries
