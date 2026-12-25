@@ -72,7 +72,9 @@ function validate(def, data) {
       const ok = new Set(f.options.map((o) => choiceKey(o.value)));
       if (v.some((x) => !ok.has(choiceKey(x)))) { errors.push(`${f.label || f.name} has an invalid choice`); continue; }
     }
-    values.push({ name: f.name, label: f.label || f.name, type: f.type, value: v.join(', ') });
+    // hidden fields have no label in the public HTML (Gravity: input_8, …): keep the value, list it apart in messages
+    const unlabelled = f.type === 'hidden' && (!f.label || f.label === f.name);
+    values.push({ name: f.name, label: f.label || f.name, type: f.type, value: v.join(', '), ...(unlabelled ? { unlabelled } : {}) });
   }
   return { errors, values };
 }
@@ -80,8 +82,11 @@ function validate(def, data) {
 async function deliver(env, def, values, req) {
   const sinks = def.sinks?.length ? def.sinks : config.sinks || [];
   const subject = `${def.subject || `New message from ${config.siteName || 'your website'}${def.title ? ` – ${def.title}` : ''}`}`;
-  const text = values.map((v) => `${v.label}: ${v.value}`).join('\n') + `\n\n— sent from ${new URL(req.url).host}`;
-  const html = `<table>${values.map((v) => `<tr><th align="left" valign="top">${esc(v.label)}</th><td>${esc(v.value).replace(/\n/g, '<br>')}</td></tr>`).join('')}</table>`;
+  const typed = values.filter((v) => !v.unlabelled), hidden = values.filter((v) => v.unlabelled);
+  const lines = (list) => list.map((v) => `${v.label}: ${v.value}`).join('\n');
+  const rows = (list) => list.map((v) => `<tr><th align="left" valign="top">${esc(v.label)}</th><td>${esc(v.value).replace(/\n/g, '<br>')}</td></tr>`).join('');
+  const text = lines(typed) + (hidden.length ? `\n\nHidden values:\n${lines(hidden)}` : '') + `\n\n— sent from ${new URL(req.url).host}`;
+  const html = `<table>${rows(typed)}${hidden.length ? `<tr><th align="left" colspan="2">Hidden values</th></tr>${rows(hidden)}` : ''}</table>`;
   const replyTo = values.find((v) => v.type === 'email')?.value;
   const results = [];
   for (const s of sinks) {
