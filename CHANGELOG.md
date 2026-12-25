@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.5.1 — 2026-12-25
 - Security: `parse5` 8.1.1 and `css-what` 8.1.0 through npm `overrides` (denial of service on malformed HTML or selectors during export; cheerio 1.2.0 still asks for the old majors).
   `parse5` 8 escapes `<` and `>` inside attributes, so asset collection and link rewriting now also end a URL at `&lt;` / `&gt;`.
   The `domutils` alerts stay open: cheerio-select needs functions that `domutils` 4 removed. Existing installs: run `npm install` in the skill folder.
