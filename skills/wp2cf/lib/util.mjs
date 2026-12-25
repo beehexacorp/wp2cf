@@ -163,8 +163,8 @@ export function relativize(str, hosts) {
   for (const h of hosts) {
     const esc = h.replace(/\./g, '\\.');
     out = out
-      .replace(new RegExp(`https?:\\\\/\\\\/${esc}(?:\\\\/|(?=["'\\s?#)<,]|$))`, 'g'), '\\/')
-      .replace(new RegExp(`(?<![\\w.-])(?:https?:)?//${esc}(?:/|(?=["'\\s?#)<,]|$))`, 'g'), '/');
+      .replace(new RegExp(`https?:\\\\/\\\\/${esc}(?:\\\\/|(?=["'\\s?#)<,]|&[lg]t;|$))`, 'g'), '\\/')
+      .replace(new RegExp(`(?<![\\w.-])(?:https?:)?//${esc}(?:/|(?=["'\\s?#)<,]|&[lg]t;|$))`, 'g'), '/');
   }
   return out;
 }
