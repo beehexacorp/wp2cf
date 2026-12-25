@@ -13,6 +13,8 @@ import http from 'node:http';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Assets } from '../skills/wp2cf/lib/assets.mjs';
+import { relativize } from '../skills/wp2cf/lib/util.mjs';
+import * as cheerio from '../skills/wp2cf/node_modules/cheerio/dist/esm/index.js';
 import { exportMock } from './mock-wp.mjs';
 
 const NNBSP = ' ';
@@ -134,4 +136,14 @@ test('#79 images built by JS string concatenation ("/name.jpg" literal in theme 
     assert.deepEqual(a.problems(), [], 'unresolved guesses (nope.png) are not reported as problems');
     assert.ok(!hits.includes('/wp-content/plugins/other/img/warehouse.jpg'), 'only the same theme is searched');
   } finally { srv.close(); }
+});
+
+test('HTML inside an attribute, with < and > escaped by parse5 8: assets are still collected and the bare old host still made relative', () => {
+  const hosts = new Set(['old.test']);
+  const html = cheerio.load(`<div data-content='<img src=https://old.test/wp-content/uploads/a.jpg><p>https://old.test/wp-content/uploads/b.jpg</p>https://old.test<br>'>y</div>`, null, false).html();
+  assert.match(html, /a\.jpg&gt;/, 'the serializer escapes < and > in attributes');
+  const a = new Assets({ origin: 'https://old.test', hosts, publicDir: tmp('wp2cf-collect-'), basePath: '/' });
+  a.collect(html);
+  assert.deepEqual([...a.queue].sort(), ['/wp-content/uploads/a.jpg', '/wp-content/uploads/b.jpg']);
+  assert.ok(!relativize(html, hosts).includes('old.test'), relativize(html, hosts));
 });

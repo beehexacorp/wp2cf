@@ -57,7 +57,9 @@ export class Assets {
     // Drop HTML comments first: a commented-out <script src>/<link> must not be queued as a (missing) asset.
     // JSON inside an HTML attribute (Elementor data-settings, galleries, sliders) has its quotes as &quot; / &#34; / &#039;:
     // decode them, otherwise the URL runs on to "….jpeg&quot;}" and is rejected as a non-asset.
-    const s = str.replace(/<!--[\s\S]*?-->/g, '').replace(/&(?:quot|apos|#0*34|#0*39|#x0*22|#x0*27);/gi, '"').replace(/\\\//g, '/');
+    const s = str.replace(/<!--[\s\S]*?-->/g, '').replace(/&(?:quot|apos|#0*34|#0*39|#x0*22|#x0*27);/gi, '"')
+      .replace(/&(?:lt|gt);/gi, ' ') // HTML inside an attribute: parse5 8 escapes < and >, which end a URL
+      .replace(/\\\//g, '/');
     // Terminate URLs on ASCII whitespace only — \s also matches U+202F/U+00A0, which cut valid upload filenames
     // (e.g. macOS screenshots "… at 5.30.58<U+202F>PM.png").
     const re = /(?:https?:)?\/\/[^ \t\n\r\f\v"'()<>,]+|(?<=["'( \t\n\r\f\v,=])\/(?!\/)[^ \t\n\r\f\v"'()<>,]+/g;
