@@ -125,20 +125,35 @@ references to its shell and fragments) + the page's main content HTML.
 
 Content stays editable: change a file in `content/pages/` and rebuild.
 
-## What a static site cannot do
+## Known Limits
 
-wp2cf flags these. It never drops them silently:
+wp2cf exports the public HTML it can fetch. It does not copy the WordPress database, PHP, admin area or
+private content. Check the crawl report against your sitemap before switching domains. A sample export
+covers only the selected pages.
 
-- **Forms**: Gravity Forms, Contact Form 7, WPForms, Elementor Forms and plain HTML forms are converted to a Worker endpoint that emails the
-  submission (Cloudflare Email Service by default) or sends it to a webhook or a Telegram chat; recipient and sender from the environment (`WP2CF_FORMS_TO`, `WP2CF_FORMS_FROM`, e.g. in `~/.config/wp2cf/env`), other options in `forms.local.json` (which wins over the env). Forms it cannot convert (conditional logic,
-  multi-step, file upload, payments, other plugins) are listed in `migration/forms.json` and make `verify` fail until fixed or acknowledged with a reason.
-- **Site search** (`?s=`) becomes client-side search (e.g. Pagefind) or is removed.
-- **Comments**: existing ones are kept as HTML; new comments are turned off.
-- **WooCommerce checkout, memberships, logins** cannot be migrated to a static site.
-- **Files over 25 MB** need R2 or another host.
-- **`?p=123` shortlinks** are not redirected, because `_redirects` matches paths only.
-- **Listing pages** (blog home, categories, tags) are snapshots. Adding new posts later needs a listing
-  generator, which is on the roadmap.
+- **Dynamic content.** Blog, category and tag pages are snapshots. Update them when adding posts.
+  Test menus, filters, galleries and “load more” buttons on the preview. Features that call WordPress
+  AJAX or REST endpoints need a replacement before you turn off the origin.
+- **Search and comments.** Replace WordPress search (`?s=`) with a client-side index such as Pagefind
+  or remove the search box. Comments in the exported HTML remain visible. Accepting new comments
+  requires a separate service.
+- **Accounts and commerce.** Logins, memberships, carts and checkout need a live backend.
+- **Query URLs.** The export can map discovered content queries to static paths. Browser redirects
+  for known aliases require JavaScript. Test old shortlinks such as `?p=123` separately.
+  Unresolved content queries fail verification on a full export.
+- **Asset limits.** `verify.mjs` fails above 20,000 files or if any file exceeds 25 MiB.
+  Move large assets to R2 or another host and update their URLs before rebuilding.
+
+### Contact forms
+
+Simple Gravity Forms, Contact Form 7, WPForms, Elementor and plain HTML forms can submit to a Worker.
+Choose Cloudflare Email Service (default), a webhook or Telegram. For email, set `WP2CF_FORMS_TO` and
+`WP2CF_FORMS_FROM` (for example in `~/.config/wp2cf/env`). Settings in `forms.local.json` take precedence.
+
+Review `migration/forms.json` for partial or unsupported conversions, including conditional logic,
+multi-step forms, file uploads and payments. Fix each issue or acknowledge it with a reason to pass
+verification. Acknowledging an issue leaves the limitation in place. Test delivery and spam protection
+on the preview before going live.
 
 ## Use responsibly
 

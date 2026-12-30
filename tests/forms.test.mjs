@@ -263,3 +263,25 @@ test('Worker: unlabelled hidden values are kept, but listed apart from what the 
   assert.equal((await post({ input_7: '' })).status, 200);
   assert.doesNotMatch(sent[1].text, /Hidden values/);
 });
+
+test('labels fall through empty markup, ARIA references, placeholder and field name', () => {
+  const { r } = run(`<form method="post">
+    <label for="a">*</label><label>Full name<input id="a" name="a" placeholder="Example"></label>
+    <span id="one">Work</span><span id="two">email</span>
+    <input name="b" aria-labelledby="one missing two" aria-label="Other">
+    <input name="c" aria-label="Phone" placeholder="123">
+    <input name="d" aria-label=" " placeholder="Address">
+    <textarea name="message"></textarea><button>Send</button></form>`);
+  assert.deepEqual(r.fields.map(f => f.label), ['Full name', 'Work email', 'Phone', 'Address', 'message']);
+});
+
+test('choice labels use the group heading, a lone checkbox label or the field name', () => {
+  const { r } = run(GF(`<div class="gfield"><div class="gfield_label">Plan</div><div>
+    <input type="radio" name="plan" aria-label="Basic" value="b">
+    <input type="radio" name="plan" value="pro"></div></div>
+    <label>Subscribe<input type="checkbox" name="opt"></label>
+    <div class="gfield"><label class="gfield_label">*</label><input type="checkbox" name="bare"></div>`));
+  assert.deepEqual(r.fields.slice(-3).map(f => f.label), ['Plan', 'Subscribe', 'bare']);
+  assert.deepEqual(r.fields.at(-3).options.map(o => o.label), ['Basic', 'pro']);
+  assert.equal(r.fields[0].label, 'Name – First');
+});

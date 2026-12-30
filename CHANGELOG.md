@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Upgrade to `domutils` 4.1.2. A local adapter restores `isTag` for Cheerio selectors. Run `npm ci` in `skills/wp2cf` to update existing installs.
+- Improve form labels for empty labels, ARIA references and choice groups. Re-export and check form IDs in local settings because labels contribute to the form signature.
+
 ## 0.5.1 — 2026-12-25
 - Security: `parse5` 8.1.1 and `css-what` 8.1.0 through npm `overrides` (denial of service on malformed HTML or selectors during export; cheerio 1.2.0 still asks for the old majors).
   `parse5` 8 escapes `<` and `>` inside attributes, so asset collection and link rewriting now also end a URL at `&lt;` / `&gt;`.
