@@ -134,8 +134,12 @@ covers only the selected pages.
 - **Dynamic content.** Blog, category and tag pages are snapshots. Update them when adding posts.
   Test menus, filters, galleries and “load more” buttons on the preview. Features that call WordPress
   AJAX or REST endpoints need a replacement before you turn off the origin.
-- **Search and comments.** Replace WordPress search (`?s=`) with a client-side index such as Pagefind
-  or remove the search box. Comments in the exported HTML remain visible. Accepting new comments
+- **Search and comments.** Each Astro build generates a Pagefind index. Local WordPress search forms
+  and homepage links like `/?s=hello` open `/wp2cf-search/`. Test with `npm run build && npx astro preview`.
+  Search covers exported content only. WordPress filters and AJAX suggestions need separate work.
+  For existing workspaces, merge the template changes to `package.json`, `astro.config.mjs`,
+  `src/lib/Page.astro` and `src/pages/wp2cf-search.astro` before re-exporting. Scaffold preserves existing files.
+  Comments in the exported HTML remain visible. Accepting new comments
   requires a separate service.
 - **Accounts and commerce.** Logins, memberships, carts and checkout need a live backend.
 - **Query URLs.** The export can map discovered content queries to static paths. Browser redirects
@@ -163,7 +167,6 @@ Only migrate sites you own or are authorised to migrate. The crawler identifies 
 ## Roadmap
 
 - Listing generator for blog home, category and tag pages, so new posts appear automatically
-- Pagefind search
 - Optional Markdown bodies for simple post content
 - R2 offload for large media libraries
 
