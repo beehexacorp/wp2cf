@@ -129,7 +129,7 @@ verify and compare results.
      3. Turnstile: `wrangler secret put TURNSTILE_SECRET` and set var `TURNSTILE_SITEKEY` (the Worker serves the widget);
      4. every `unsupported` form: tell the user what is lost and why, then fix it by hand or acknowledge it in `forms.local.json` with a reason;
         `verify.mjs` fails until each one is handled. `partial` forms: report what was replaced. Re-run `scaffold.mjs` after editing `forms.local.json`;
-   - site search (`?s=`) → Pagefind or remove; comments →
+   - site search (`?s=`) → test Pagefind on the built preview with a known title and a missing term; comments →
      existing ones stay as static HTML, new comments are off;
    - WooCommerce cart/checkout, memberships, logins → cannot be migrated; tell the user before going further;
    - files > 25 MB (`assetsLeftOnOrigin`) → an R2 bucket + redirect, or another host;

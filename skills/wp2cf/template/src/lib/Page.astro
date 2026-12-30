@@ -26,13 +26,17 @@ const aliasScript = it.queryAliases && Object.keys(it.queryAliases).length
 <html {...it.htmlAttrs} lang={it.lang || site.lang}>
 <head>
 <meta charset="utf-8" />
+{it.permalink === site.basePath && <script is:inline>
+  const wp2cfTerm = new URLSearchParams(location.search).get('s');
+  if (wp2cfTerm !== null) location.replace('/wp2cf-search/?s=' + encodeURIComponent(wp2cfTerm));
+</script>}
 {aliasScript && <Fragment set:html={aliasScript} />}
 {preview && <meta name="robots" content="noindex, nofollow" />}
 <Fragment set:html={it.seo || `<title>${it.title ?? site.name}</title>`} />
 <link rel="alternate" type="application/rss+xml" title={site.name} href="/feed.xml" />
 <Fragment set:html={frag(it.head)} />
 </head>
-<body {...it.bodyAttrs} class={it.bodyClass}>
+<body {...it.bodyAttrs} class={it.bodyClass} data-pagefind-body={it.file && !it.queryOf ? "" : undefined} data-pagefind-ignore={!it.file || it.queryOf ? "all" : undefined}>
 <Fragment set:html={html} />
 <Fragment set:html={frag(it.foot)} />
 </body>

@@ -256,6 +256,12 @@ function prepare(p) {
   $('form').each((_, f) => {
     const $f = $(f);
     const kind = $f.is('.search-form, [role=search]') || $f.find('input[name=s]').length ? 'search' : $f.is('.comment-form, #commentform') ? 'comment' : 'form';
+    if (kind === 'search') {
+      const input = $f.find('input[name=s]').first();
+      if (input.length && (!$f.attr('action') || sitePath($f.attr('action'), origin, hosts) !== null)) {
+        $f.attr({ method: 'get', action: '/wp2cf-search/' });
+      }
+    }
     if (kind === 'comment') { const r = $f.closest('#respond, .comment-respond'); (r.length ? r : $f).remove(); return; }
     let res;
     if (kind === 'form') { // before the hidden inputs go: adapters read form ids from them, and Akismet's marker is one of them

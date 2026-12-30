@@ -191,7 +191,7 @@ if (has('redirection', 'safe-redirect-manager')) risk('Redirect plugin (Redirect
 const localForms = (d) => d.$('form').filter((_, f) => !isSearchForm(d, f) && !externalHost(d, d.$(f).attr('action') || ''));
 if ($$.some((d) => localForms(d).length)) risk(`Non-search <form> found (${$$.filter((d) => localForms(d).length).map((d) => new URL(d.url).pathname).join(', ')}) → needs a replacement.`);
 if (knownEmbeds.length || unclassifiedEmbeds.length) risk(`External embeds (${[...knownEmbeds, ...unclassifiedEmbeds.map((h) => `unclassified: ${h}`)].join(', ')}) render in the browser or post to a third party, so they keep working on a static site; list them for the go-live "re-test forms" step. Embeds that need their calling <script> in place may break if body scripts are moved (#47).`);
-if ($$.some((d) => d.$('form[role=search], form.search-form, input[name=s]').length)) risk('Site search (?s=) will not work statically → replaced by client-side search or removed.');
+if ($$.some((d) => d.$('form[role=search], form.search-form, input[name=s]').length)) risk('Site search (?s=) → test Pagefind results after building. WordPress filters and autocomplete need separate review.');
 if ($$.some((d) => d.$('#respond, form#commentform, form[action*="wp-comments-post"]').length)) risk('Comment form found → new comments cannot be posted statically (existing ones kept as HTML).');
 if (has('wpml', 'polylang', 'translatepress')) risk('Multilingual plugin detected → verify language URL prefixes and hreflang.');
 if (has('elementor')) risk('Elementor: per-page CSS + frontend JS are carried over; check sliders/popups/animations visually.');
