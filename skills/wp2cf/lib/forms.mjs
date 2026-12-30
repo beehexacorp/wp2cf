@@ -37,35 +37,42 @@ const CAPTCHA = '.g-recaptcha, .h-captcha, .grecaptcha-badge, .wpcf7-recaptcha, 
 
 const attrText = (v) => String(v ?? '');
 
-/** Label of one control or group. */
-function labelOf($, $e) {
-  const id = $e.attr('id');
-  let l = id ? $(`label[for="${id.replace(/"/g, '\\"')}"]`).first() : $();
-  if (!l.length) l = $e.closest('label');
-  let t = l.length ? clean(l.clone().find('input,select,textarea,.gfield_required,.wpforms-required-label,.elementor-screen-only').remove().end().text()) : '';
-  if (!t) t = clean($e.attr('aria-label')) || clean($e.attr('placeholder'));
-  const fs = $e.closest('fieldset');
-  const legend = fs.length ? clean(fs.children('legend').first().text() || fs.find('legend').first().text()) : '';
-  if (legend && t && !t.toLowerCase().includes(legend.toLowerCase())) t = `${legend} – ${t}`;
-  else if (legend && !t) t = legend;
-  return t || $e.attr('name');
+function labelText(label) {
+  const copy = label.clone();
+  copy.find('input,select,textarea,.gfield_required,.wpforms-required-label,.elementor-required').remove();
+  return clean(copy.text());
 }
 
-function groupLabel($, $els) {
-  const first = $els.first();
-  const fs = first.closest('fieldset');
-  const legend = fs.length ? clean(fs.find('legend').first().text()) : '';
-  if (legend) return legend;
-  const wrap = first.closest('.gfield, .wpforms-field, .elementor-field-group, .wpcf7-form-control-wrap, p, div');
-  const lab = wrap.find('label.gfield_label, .wpforms-field-label, .elementor-field-label, legend').first();
-  return lab.length ? clean(lab.clone().find('.gfield_required').remove().end().text()) : first.attr('name');
+function controlLabel($, field) {
+  const id = field.attr('id');
+  const explicit = id && $('label[for]').filter((_, el) => $(el).attr('for') === id).first();
+  const text = (explicit && labelText(explicit)) || labelText(field.closest('label'));
+  if (text) return text;
+  const refs = field.attr('aria-labelledby')?.match(/\S+/g) || [];
+  const referenced = refs.map(ref => labelText($('[id]').filter((_, el) => $(el).attr('id') === ref).first()));
+  return referenced.filter(Boolean).join(' ') || clean(field.attr('aria-label')) || clean(field.attr('placeholder'));
 }
 
-function optionLabel($, $e) {
-  const l = $e.closest('label');
-  const id = $e.attr('id');
-  const f = id ? $(`label[for="${id.replace(/"/g, '\\"')}"]`).first() : $();
-  return clean((f.length ? f : l).clone().find('input').remove().end().text()) || $e.attr('value') || '';
+function pluginLabel(field) {
+  const wrap = field.closest('.gfield, .wpforms-field, .elementor-field-group');
+  return labelText(wrap.find('.gfield_label, .wpforms-field-label, .elementor-field-label').not('[for]').first());
+}
+
+function legendOf(field) {
+  return labelText(field.closest('fieldset').children('legend').first());
+}
+
+function labelOf($, field) {
+  const text = controlLabel($, field);
+  if (field.attr('type')?.toLowerCase() === 'hidden') return text || field.attr('name');
+  const legend = legendOf(field);
+  if (legend && text && !text.toLowerCase().includes(legend.toLowerCase())) return `${legend} – ${text}`;
+  return text || legend || pluginLabel(field) || field.attr('name');
+}
+
+function groupLabel($, fields) {
+  const first = fields[0];
+  return legendOf(first) || pluginLabel(first) || (fields.length === 1 && controlLabel($, first)) || first.attr('name');
 }
 
 /** Generic field extraction. `hidden` decides which hidden inputs are user fields (kept); the rest is plugin plumbing. */
@@ -90,7 +97,7 @@ export function extractFields($, $f, { keepHidden = () => false, skip = '' } = {
       let f = byName.get(name);
       if (!f) { f = { name, type, label: '', required: false, options: [], $els: [] }; byName.set(name, f); fields.push(f); }
       f.$els.push($e); f.required ||= required;
-      f.options.push({ value: attrText($e.attr('value') ?? 'on'), label: optionLabel($, $e) });
+      f.options.push({ value: attrText($e.attr('value') ?? 'on'), label: controlLabel($, $e) || $e.attr('value') || '' });
       return;
     }
     if (byName.has(name)) return; // repeated plain names (rare): first one wins
@@ -102,7 +109,7 @@ export function extractFields($, $f, { keepHidden = () => false, skip = '' } = {
     if (type === 'hidden') f.value = attrText($e.attr('value'));
     byName.set(name, f); fields.push(f);
   });
-  for (const f of fields) if (f.$els) { f.label = groupLabel($, f.$els.length ? f.$els[0] : $()); delete f.$els; }
+  for (const f of fields) if (f.$els) { f.label = groupLabel($, f.$els); delete f.$els; }
   return { fields, honeypots };
 }
 
